@@ -354,3 +354,29 @@ export function darf(recht) {
   return !!zustand.benutzer?.rechte.includes(recht);
 }
 
+
+// ---------------------------------------------------------------- Budget, Drucken, Export
+/** Budget der Kostenstelle in der Ansicht einer Anforderung bzw. eines Ausnahmeantrags */
+export function budgetBox(b, kostenstelle) {
+  if (!b) return null;
+  const zeile = (titel, wert, klasse = "") => h("div", h("dt", titel), h(`dd${klasse}`, geld(wert)));
+  const knapp = b.frei_danach !== null && b.frei_danach !== undefined && b.frei_danach < 0;
+  return h("div.box.budget-box",
+    h("h2", t("budget.titel", { kostenstelle: kostenstelle || "", jahr: b.jahr })),
+    h("dl.kopfdaten",
+      zeile(t("budget.budget"), b.budget), zeile(t("budget.ausgegeben"), b.ausgegeben), zeile(t("budget.gebunden"), b.gebunden),
+      zeile(t("budget.beantragt"), b.beantragt), zeile(t("budget.frei"), b.frei, b.frei < 0 ? ".negativ" : ".gut"),
+      b.frei_danach !== null && b.frei_danach !== undefined ? zeile(t("budget.frei_danach"), b.frei_danach, knapp ? ".negativ" : "") : null),
+    knapp ? h("p.warnung", t(b.modus === "stopp" ? "budget.reicht_nicht_stopp" : "budget.reicht_nicht")) : null,
+    h("p.hinweis", t("budget.hilfe")));
+}
+
+/** Knopf „Drucken / PDF“: druckt die aktuelle Seite (Kopf, Menü und Knöpfe fallen beim Drucken weg) */
+export function druckKnopf() {
+  return h("button.knopf-flach.nicht-drucken", { type: "button", onclick: () => window.print() }, `🖨 ${t("druck.drucken_pdf")}`);
+}
+
+/** Link „Excel (CSV)“ auf einen Export der Schnittstelle */
+export function exportKnopf(pfad) {
+  return h("a.knopf-flach.nicht-drucken", { href: `api/export/${pfad}`, download: "" }, `⬇ ${t("export.knopf")}`);
+}

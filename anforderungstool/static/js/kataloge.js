@@ -24,6 +24,7 @@ function katalogDialog(k) {
       { name: "name", label: t("feld.name"), wert: k?.name, pflicht: true, attr: { maxLength: 100 } },
       { name: "beschreibung", label: t("katalog.beschreibung"), typ: "textfeld", wert: k?.beschreibung, hilfe: t("katalog.beschreibung_hilfe") },
       { name: "email", label: t("katalog.email"), wert: k?.email, hilfe: t("katalog.email_hilfe") },
+      { name: "sachkonto", label: t("katalog.sachkonto"), wert: k?.sachkonto, hilfe: t("katalog.sachkonto_hilfe"), attr: { maxLength: 60 } },
       { name: "aktiv", label: t("katalog.aktiv"), typ: "haken", wert: k ? !!k.aktiv : true },
     ],
     speichern: (w) => (k ? api(`kataloge/${k.id}`, { methode: "PUT", daten: w }).then(() => ({ id: k.id })) : api("kataloge", { methode: "POST", daten: w })),

@@ -221,6 +221,28 @@ MIGRATIONEN: list[str] = [
     CREATE INDEX ausnahme_verlauf_antrag ON ausnahme_verlauf(ausnahme_id);
     CREATE INDEX anhaenge_antrag ON anhaenge(ausnahme_id)
     """,
+    # 4 – Budgets je Kostenstelle und Jahr, Vergleichsangebote, Liefertermin, Sachkonto, Bestellnummer
+    """
+    CREATE TABLE kostenstelle_budgets (
+        kostenstelle_id INTEGER NOT NULL REFERENCES kostenstellen(id) ON DELETE CASCADE,
+        jahr            INTEGER NOT NULL,
+        betrag          REAL NOT NULL,
+        PRIMARY KEY (kostenstelle_id, jahr)
+    );
+    CREATE TABLE ausnahme_angebote (
+        id          INTEGER PRIMARY KEY,
+        ausnahme_id INTEGER NOT NULL REFERENCES ausnahmen(id) ON DELETE CASCADE,
+        lieferant   TEXT NOT NULL,
+        betrag      REAL NOT NULL,
+        bemerkung   TEXT NOT NULL DEFAULT '',
+        gewaehlt    INTEGER NOT NULL DEFAULT 0
+    );
+    ALTER TABLE ausnahmen ADD COLUMN wunschtermin TEXT;
+    ALTER TABLE ausnahmen ADD COLUMN sachkonto TEXT NOT NULL DEFAULT '';
+    ALTER TABLE ausnahmen ADD COLUMN bestellnummer TEXT NOT NULL DEFAULT '';
+    ALTER TABLE ausnahmen ADD COLUMN angebot_verzicht TEXT NOT NULL DEFAULT '';
+    ALTER TABLE kataloge ADD COLUMN sachkonto TEXT NOT NULL DEFAULT ''
+    """,
 ]
 
 STANDARD_EINSTELLUNGEN = {

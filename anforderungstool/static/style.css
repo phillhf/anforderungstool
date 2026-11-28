@@ -311,3 +311,30 @@ pre.notizen { white-space: pre-wrap; font: inherit; background: var(--hintergrun
 @media (max-width: 900px) {
   .ausnahme-spalten { grid-template-columns: 1fr; grid-template-rows: none; grid-template-areas: "strecke" "links" "verlauf"; }
 }
+
+/* ------------------------------------------------------------ 0.4.0: Budget, Angebote, Export, Druck */
+.negativ { color: var(--rot); font-weight: 600; }
+dd.gut { color: var(--gruen); font-weight: 600; }
+.budget-box p.warnung { margin: 10px 0 0; }
+.budget-hinweis { display: block; margin: -8px 0 12px; color: var(--gedimmt); }
+.budget-hinweis.negativ { color: var(--rot); }
+.export-zeile { display: flex; justify-content: flex-end; margin: -10px 0 10px; }
+.marke-klein.gruen { background: #dcf2e1; color: var(--gruen); }
+.angebote { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.angebot-zeile { display: grid; grid-template-columns: minmax(140px, 2fr) 120px minmax(120px, 2fr) auto auto; gap: 8px; align-items: center; }
+.angebot-zeile .haken { white-space: nowrap; font-size: 0.9rem; }
+.balken { display: inline-block; vertical-align: middle; width: 120px; height: 8px; background: var(--hintergrund); border-radius: 4px; overflow: hidden; }
+.balken-fuellung { height: 100%; background: var(--gruen); }
+.balken-fuellung.knapp { background: var(--gelb); }
+.balken-fuellung.voll { background: var(--rot); }
+@media (max-width: 900px) {
+  .angebot-zeile { grid-template-columns: 1fr 110px; }
+}
+@media print {
+  .aktionsleiste, .knopf, .knopf-flach, .dialog, input[type="file"], .export-zeile { display: none !important; }
+  .spalten, .ausnahme-spalten { display: block; }
+  .box, .kachel { box-shadow: none; break-inside: avoid; }
+  a { color: inherit; text-decoration: none; }
+  .zeitleiste li { break-inside: avoid; }
+}
+.box > textarea { width: 100%; }

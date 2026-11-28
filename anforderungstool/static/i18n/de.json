@@ -87,7 +87,8 @@
     "menge": "Menge",
     "preis": "Preis",
     "betrag": "Betrag",
-    "name": "Name"
+    "name": "Name",
+    "sachkonto": "Sachkonto"
   },
   "liste": {
     "titel": {
@@ -226,7 +227,9 @@
       "nutzer": "Diese Personen sehen den Katalog und können daraus anfordern.",
       "pfleger": "Diese Personen pflegen Produkte und Preise.",
       "ausfuehrender": "Diese Personen bekommen genehmigte Anforderungen und melden sie als erledigt."
-    }
+    },
+    "sachkonto": "Sachkonto / Kostenart (optional)",
+    "sachkonto_hilfe": "Steht bei jeder Anforderung aus diesem Katalog und im Excel-Export, z. B. für das Controlling."
   },
   "produkt": {
     "neu": "Neues Produkt",
@@ -331,7 +334,37 @@
     "summe": "Summe",
     "summe_alle": "Zusammen",
     "leer": "Keine Anforderungen im gewählten Zeitraum.",
-    "hilfe": "Gezählt wird ab dem Übermitteln, Entwürfe zählen nicht. „Genehmigt“ enthält auch erledigte Anforderungen."
+    "hilfe": "Gezählt wird ab dem Übermitteln, Entwürfe zählen nicht. „Genehmigt“ enthält auch erledigte Anforderungen.",
+    "reiter": {
+      "katalog": "Katalog-Anforderungen",
+      "ausnahmen": "Ausnahmeanträge",
+      "durchlauf": "Durchlaufzeiten",
+      "budgets": "Budgets"
+    },
+    "jahr": "Jahr",
+    "freigegeben": "Freigegeben",
+    "hilfe_ausnahmen": "Gezählt wird ab dem Übermitteln, Entwürfe zählen nicht. „Freigegeben“ enthält auch bestellte, gelieferte und erledigte Anträge.",
+    "tage": "{n} Tage",
+    "vorgesetzte": "Vorgesetzte",
+    "durchlauf_ausnahmen": "Ausnahmeanträge: Wie lange liegen sie wo?",
+    "durchlauf_hilfe": "Zeit von der Ankunft an einer Station bis zu ihrer Entscheidung, in Kalendertagen. Zeit, in der eine Rückfrage beim Antragsteller liegt, zählt nicht mit.",
+    "station": "Station",
+    "geprueft": "Entscheidungen",
+    "schnitt": "Ø Dauer",
+    "laengste": "Längste",
+    "liegen_jetzt": "Liegen jetzt",
+    "aeltester": "Ältester wartet",
+    "engpass": "Engpass",
+    "bis_freigabe": "Ø vom Übermitteln bis zur Freigabe",
+    "bis_erledigt": "Ø von der Freigabe bis erledigt",
+    "durchlauf_katalog": "Katalog-Anforderungen",
+    "bis_genehmigung": "Ø vom Übermitteln bis zur Genehmigung",
+    "erledigt_anzahl": "Erledigt",
+    "schnitt_ausfuehrung": "Ø Genehmigung bis erledigt",
+    "keine_budgets": "Für dieses Jahr ist noch kein Budget eingetragen.",
+    "verbraucht": "Verbraucht",
+    "budget_pflegen": "Budgets unter „Kostenstellen“ pflegen →",
+    "unter_tag": "< 0,1 Tage"
   },
   "einstellungen": {
     "titel": "Einstellungen",
@@ -502,7 +535,10 @@
     "status_nicht_moeglich": "Dieser Schritt ist im jetzigen Zustand nicht möglich.",
     "anhang_typ": "Dieser Dateityp ist nicht erlaubt. Erlaubt: {erlaubt}",
     "anhang_leer": "Die Datei ist leer.",
-    "anhang_zu_gross": "Die Datei ist zu groß (höchstens {mb} MB)."
+    "anhang_zu_gross": "Die Datei ist zu groß (höchstens {mb} MB).",
+    "budget_reicht_nicht": "Das Budget der Kostenstelle reicht nicht: noch {frei} frei ({jahr}), benötigt {summe}. Die endgültige Genehmigung ist gesperrt.",
+    "budget_modus_unbekannt": "Unbekannter Budget-Modus.",
+    "angebote_fehlen": "Ab {ab} sind {anzahl} Vergleichsangebote nötig. Bitte ergänzen oder begründen, warum es weniger sind."
   },
   "start": {
     "titel": "Hallo {name}",
@@ -567,7 +603,9 @@
     "drucken": "Drucken",
     "leer": "Für {datum} gibt es keine genehmigten Anforderungen.",
     "gesamt": "Zusammen",
-    "einzeln": "Einzeln ({n})"
+    "einzeln": "Einzeln ({n})",
+    "drucken_pdf": "Drucken / PDF",
+    "gedruckt": "Ausdruck vom {zeit}"
   },
   "erinnerung": {
     "titel": "Erinnerungen",
@@ -629,7 +667,11 @@
       "lieferant": "Lieferant / Angebot",
       "begruendung": "Begründung",
       "wirtschaftlichkeit": "Wirtschaftlichkeit",
-      "uebermittelt": "Übermittelt"
+      "uebermittelt": "Übermittelt",
+      "wunschtermin": "Gewünscht bis",
+      "sachkonto": "Sachkonto / Kostenart",
+      "bestellnummer": "Bestellnummer",
+      "angebot_verzicht": "Warum weniger Angebote?"
     },
     "beispiel": {
       "titel": "z. B. 10 Bürostühle",
@@ -732,7 +774,10 @@
       "rueckfrage": "Rückfrage an den Antragsteller geschickt.",
       "ablehnen": "Abgelehnt.",
       "hinzuziehen": "Fachstelle dazugeholt."
-    }
+    },
+    "wunschtermin_hilfe": "Bis wann wird es gebraucht? Optional.",
+    "sachkonto_hilfe": "Falls bekannt – sonst trägt es der Einkauf bei der Bestellung ein.",
+    "bis": "bis {datum}"
   },
   "fachstelle": {
     "titel": "Fachstellen",
@@ -764,5 +809,54 @@
     "stern": "* = nur bei Bedarf",
     "kein_ausfuehrender": "Keine Fachstelle ist als „bestellt freigegebene Anträge“ markiert. Dann melden die Admins Bestellung und Lieferung.",
     "loeschen_frage": "Fachstelle „{name}“ löschen?"
+  },
+  "angebot": {
+    "titel": "Vergleichsangebote",
+    "hilfe": "Optional: Angebote verschiedener Lieferanten zum Vergleich. Die Angebote selbst kannst du unten als Datei anhängen.",
+    "regel": "Ab {ab} sind {anzahl} Vergleichsangebote nötig.",
+    "regel_fehlt": "Ab {ab} sind {anzahl} Vergleichsangebote nötig. Bitte ergänzen oder unten begründen, warum es weniger sind.",
+    "lieferant": "Lieferant",
+    "betrag": "Betrag (€)",
+    "bemerkung": "Bemerkung",
+    "gewaehlt": "gewählt",
+    "guenstigstes": "günstigstes",
+    "neu": "Angebot",
+    "verzicht": "Weniger Angebote, weil",
+    "verzicht_beispiel": "z. B. einziger Anbieter mit Zulassung, Folgeauftrag, Rahmenvertrag"
+  },
+  "budget": {
+    "titel": "Budget Kostenstelle {kostenstelle} · {jahr}",
+    "budget": "Budget",
+    "ausgegeben": "Ausgegeben",
+    "gebunden": "Gebunden",
+    "beantragt": "Beantragt (offen)",
+    "frei": "Frei",
+    "frei_danach": "Frei nach dieser Anforderung",
+    "hilfe": "Ausgegeben = erledigt bzw. geliefert. Gebunden = genehmigt bzw. freigegeben, aber noch nicht erledigt. Beantragt = noch in der Genehmigung.",
+    "reicht_nicht": "Die Summe passt nicht mehr ins freie Budget dieser Kostenstelle.",
+    "reicht_nicht_stopp": "Die Summe passt nicht mehr ins freie Budget. Die endgültige Genehmigung ist gesperrt, bis das Budget erhöht wird.",
+    "kurz": "Budget {jahr}: noch {frei} von {budget} frei",
+    "frei_kurz": "frei: {frei}",
+    "ueberschrift": "Budget",
+    "feld": "Budget {jahr} (€)",
+    "feld_hilfe": "Leer lassen = kein Budget, dann wird nichts geprüft.",
+    "kostenstelle_hilfe": "Mit einem Budget je Jahr sehen Genehmiger, wie viel noch frei ist.",
+    "modus": "Wenn das Budget nicht reicht",
+    "modus_hinweis": "Nur Hinweis – Genehmigen bleibt möglich",
+    "modus_stopp": "Endgültige Genehmigung sperren",
+    "modus_hilfe": "Gilt nur für Kostenstellen mit Budget. Gesperrt wird nur der letzte Schritt (Genehmigung bzw. letzte Freigabe); Rückfrage und Ablehnen gehen immer."
+  },
+  "regeln": {
+    "titel": "Budget und Vergleichsangebote",
+    "angebote_ab": "Vergleichsangebote nötig ab (€)",
+    "angebote_ab_hilfe": "Gilt für Ausnahmeanträge. 0 = keine Regel. Wer weniger Angebote hat, muss es begründen.",
+    "angebote_anzahl": "Anzahl Vergleichsangebote"
+  },
+  "kopie": {
+    "knopf": "Kopieren",
+    "angelegt": "Kopie als Entwurf angelegt."
+  },
+  "export": {
+    "knopf": "Excel (CSV)"
   }
 }

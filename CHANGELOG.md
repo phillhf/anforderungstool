@@ -1,5 +1,19 @@
 # Änderungen
 
+## [0.4.0] – 28.11.2026
+
+Neu nach dem Vergleich mit anderer Einkaufssoftware.
+
+- **Budget je Kostenstelle und Jahr:** Der Admin trägt es unter *Kostenstellen* ein. Genehmiger sehen bei jeder Anforderung und jedem Ausnahmeantrag Budget, Ausgegeben, Gebunden, Beantragt, Frei und was danach noch frei ist. Antragsteller sehen bei der Auswahl der Kostenstelle, wie viel noch frei ist. In den Einstellungen wählbar: nur Hinweis, oder die endgültige Genehmigung sperren, wenn das Budget nicht reicht.
+- **Vergleichsangebote** beim Ausnahmeantrag: Lieferant, Betrag, Bemerkung, das gewählte und das günstigste sind markiert. Regel in den Einstellungen: ab einem Betrag eine Mindestzahl Angebote, sonst muss man begründen, warum es weniger sind.
+- **„Gewünscht bis“** beim Ausnahmeantrag, sichtbar in der Bestellliste mit „heute“, „morgen“ und „Termin vorbei“.
+- **Durchlaufzeiten** unter *Statistik*: wie lange Ausnahmeanträge im Schnitt bei welcher Station liegen, wie viele dort gerade warten und seit wann (Engpass markiert). Dazu die Zeiten bis zur Freigabe bzw. Genehmigung und bis erledigt.
+- **Statistik für Ausnahmeanträge** und eine **Budget-Übersicht** aller Kostenstellen.
+- **Kopieren:** Jede Anforderung und jeder Ausnahmeantrag lässt sich als neuer Entwurf kopieren.
+- **Drucken / PDF:** Die Ansicht einer Anforderung bzw. eines Antrags mit dem ganzen Verlauf lässt sich drucken oder als PDF speichern, ohne Menü und Knöpfe, mit Druckdatum.
+- **Excel-Export (CSV)** aller Listen, der Statistiken und der Budgets.
+- **Sachkonto/Kostenart:** am Katalog sowie am Ausnahmeantrag. Der Einkauf trägt es beim Bestellen ein, zusammen mit der Bestellnummer.
+
 ## [0.3.0] – 27.11.2026
 
 Neu: **Ausnahmeanträge** für alles, was in keinem Katalog steht, zum Beispiel Bürostühle, Glasabfallbehälter oder ein medizinisches Gerät. Jeder sieht jederzeit den ganzen Weg und wo der Antrag gerade liegt.

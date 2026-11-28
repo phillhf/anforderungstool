@@ -66,7 +66,22 @@ async function allgemein(e, neu) {
         adresse: adresse.value, sitzung_inaktiv_stunden: Number(inaktiv.value), sitzung_ad_stunden: Number(adStunden.value),
         sicherung_anzahl: Number(sicherungen.value),
       }, neu),
-    }, t("allgemein.speichern")))];
+    }, t("allgemein.speichern"))), regelnBox(e, neu)];
+}
+
+/** Budget-Modus und Regel für Vergleichsangebote */
+function regelnBox(e, neu) {
+  const modus = h("select", ["hinweis", "stopp"].map((m) => h("option", { value: m, selected: e.budget_modus === m }, t(`budget.modus_${m}`))));
+  const ab = h("input", { type: "number", min: 0, step: 100, value: e.angebote_ab });
+  const anzahl = h("input", { type: "number", min: 1, max: 10, value: e.angebote_anzahl });
+  return h("div.box",
+    h("h2", t("regeln.titel")),
+    feld(t("budget.modus"), modus, t("budget.modus_hilfe")),
+    h("div.raster", feld(t("regeln.angebote_ab"), ab, t("regeln.angebote_ab_hilfe")), feld(t("regeln.angebote_anzahl"), anzahl)),
+    h("button.knopf", {
+      onclick: () => speichernUnd("einstellungen", { budget_modus: modus.value, angebote_ab: Math.max(0, Number(ab.value) || 0),
+        angebote_anzahl: Math.max(1, Math.round(Number(anzahl.value) || 3)) }, neu),
+    }, t("allgemein.speichern")));
 }
 
 // ---------------------------------------------------------------- E-Mail

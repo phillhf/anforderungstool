@@ -18,11 +18,16 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from . import APP_NAME, __version__, ablauf, auth, ausnahme, mail, verzeichnis, wartung
+from . import APP_NAME, __version__, ablauf, auth, ausnahme, auswertung, mail, verzeichnis, wartung
 from .config import Pfade, static_ordner
 from .db import KATALOG_ROLLEN, RECHTE, Datenbank
 
 log = logging.getLogger(__name__)
+
+
+_STATUS_TEXT = {"entwurf": "Entwurf", "genehmigung": "In Genehmigung", "pruefung": "In Prüfung", "rueckfrage": "Rückfrage",
+                "genehmigt": "Genehmigt", "freigegeben": "Freigegeben", "bestellt": "Bestellt", "geliefert": "Geliefert",
+                "erledigt": "Erledigt", "abgelehnt": "Abgelehnt"}
 
 
 def fehler(status: int, code: str, **extra) -> HTTPException:
@@ -90,6 +95,7 @@ class KatalogDaten(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     beschreibung: str = Field(default="", max_length=1000)
     email: str = Field(default="", max_length=500)
+    sachkonto: str = Field(default="", max_length=60)
     aktiv: bool = True
 
 
@@ -129,6 +135,9 @@ class EinstellungenDaten(BaseModel):
     sitzung_ad_stunden: float | None = Field(default=None, ge=1, le=24 * 14)
     erinnerung_tage: int | None = Field(default=None, ge=0, le=30)  # 0 = keine Erinnerungen
     erinnerung_vorgesetzter: bool | None = None
+    budget_modus: str | None = None
+    angebote_ab: float | None = Field(default=None, ge=0, le=100_000_000)  # 0 = keine Regel
+    angebote_anzahl: int | None = Field(default=None, ge=1, le=10)
 
 
 class SmtpDaten(BaseModel):
@@ -163,6 +172,18 @@ class LdapTest(BaseModel):
     passwort: str
 
 
+class AngebotDaten(BaseModel):
+    lieferant: str = Field(default="", max_length=200)
+    betrag: float = Field(default=0, ge=0, le=100_000_000)
+    bemerkung: str = Field(default="", max_length=500)
+    gewaehlt: bool = False
+
+
+class BudgetDaten(BaseModel):
+    jahr: int = Field(ge=2000, le=2200)
+    betrag: float | None = Field(default=None, ge=0, le=1_000_000_000)  # None = kein Budget
+
+
 class AusnahmeDaten(BaseModel):
     titel: str = Field(default="", max_length=200)
     beschreibung: str = Field(default="", max_length=5000)
@@ -174,7 +195,16 @@ class AusnahmeDaten(BaseModel):
     laufende_kosten: float | None = Field(default=None, ge=0, le=100_000_000)
     lieferant: str = Field(default="", max_length=500)
     wirtschaftlichkeit: str = Field(default="", max_length=10000)
+    wunschtermin: date | None = None
+    sachkonto: str = Field(default="", max_length=60)
+    angebot_verzicht: str = Field(default="", max_length=2000)
+    angebote: list[AngebotDaten] = Field(default=[], max_length=20)
     fachstellen: list[int] = []  # angekreuzte „bei Bedarf“-Stellen
+
+    def werte(self) -> dict:
+        d = self.model_dump()
+        d["wunschtermin"] = self.wunschtermin.isoformat() if self.wunschtermin else None
+        return d
 
 
 class AusnahmeEntscheidung(BaseModel):
@@ -190,6 +220,8 @@ class Hinzuziehen(BaseModel):
 class StatusDaten(BaseModel):
     status: str
     notiz: str = Field(default="", max_length=2000)
+    bestellnummer: str | None = Field(default=None, max_length=100)
+    sachkonto: str | None = Field(default=None, max_length=60)
 
 
 class FachstelleDaten(BaseModel):
@@ -406,6 +438,7 @@ def erstelle_app(pfade: Pfade, hintergrund: bool = True) -> FastAPI:
             "fachstellen": sorted(ausnahme.stellen_fuer(db, ich["id"])),
             "ausnahme_ausfuehrend": ausnahme.darf_ausfuehren(db, ich),
             "offen_ausnahmen": ausnahme.offene_zahlen(db, ich),
+            "regeln": {"angebote": ausnahme.angebot_regel(db), "budget_modus": auswertung.budget_modus(db)},
             **ablauf.vertretungen_heute(db, ich["id"]),
         }
 
@@ -449,6 +482,7 @@ def erstelle_app(pfade: Pfade, hintergrund: bool = True) -> FastAPI:
             # Genehmigungsweg ab der zuständigen Person, damit jeder sieht, wie es weitergeht
             a["kette"] = [{"id": g["id"], "name": g["anzeigename"], "grenze": g["grenze"], "aktiv": bool(g["aktiv"])},
                           *ablauf.kette_nach_oben(db, g["id"])]
+        a["budget"] = auswertung.budget_fuer(db, a)
         return a
 
     @app.get("/api/anforderungen")
@@ -462,6 +496,11 @@ def erstelle_app(pfade: Pfade, hintergrund: bool = True) -> FastAPI:
         d = daten.model_dump()
         d["datum"] = daten.datum.isoformat() if daten.datum else None
         return {"id": ablauf.speichern(db, ich, d)}
+
+    @app.post("/api/anforderungen/{anforderung_id}/kopie")
+    def anforderung_kopieren(anforderung_id: int, ich: dict = Depends(angemeldet)):
+        _sichtbar(anforderung_id, ich)
+        return {"id": ablauf.kopieren(db, ich, anforderung_id)}
 
     @app.get("/api/anforderungen/{anforderung_id}")
     def anforderung_lesen(anforderung_id: int, ich: dict = Depends(angemeldet)):
@@ -531,15 +570,16 @@ def erstelle_app(pfade: Pfade, hintergrund: bool = True) -> FastAPI:
 
     @app.post("/api/kataloge")
     def katalog_neu(daten: KatalogDaten, ich: dict = Depends(verwalten)):
-        kid = db.ausfuehren("INSERT INTO kataloge (name, beschreibung, email, aktiv) VALUES (?, ?, ?, ?)",
-                            (daten.name.strip(), daten.beschreibung, _email_pruefen(daten.email, True), int(daten.aktiv)))
+        kid = db.ausfuehren("INSERT INTO kataloge (name, beschreibung, email, aktiv, sachkonto) VALUES (?, ?, ?, ?, ?)",
+                            (daten.name.strip(), daten.beschreibung, _email_pruefen(daten.email, True), int(daten.aktiv), daten.sachkonto.strip()))
         return {"id": kid}
 
     @app.put("/api/kataloge/{katalog_id}")
     def katalog_aendern(katalog_id: int, daten: KatalogDaten, ich: dict = Depends(verwalten)):
         _katalog(katalog_id)
-        db.ausfuehren("UPDATE kataloge SET name = ?, beschreibung = ?, email = ?, aktiv = ? WHERE id = ?",
-                      (daten.name.strip(), daten.beschreibung, _email_pruefen(daten.email, True), int(daten.aktiv), katalog_id))
+        db.ausfuehren("UPDATE kataloge SET name = ?, beschreibung = ?, email = ?, aktiv = ?, sachkonto = ? WHERE id = ?",
+                      (daten.name.strip(), daten.beschreibung, _email_pruefen(daten.email, True), int(daten.aktiv), daten.sachkonto.strip(),
+                       katalog_id))
         return {"ok": True}
 
     @app.delete("/api/kataloge/{katalog_id}")
@@ -768,6 +808,8 @@ def erstelle_app(pfade: Pfade, hintergrund: bool = True) -> FastAPI:
         z = ausnahme.zustaendig(db, a, ich)
         if z and z["im_namen_von"]:
             a["vertretung_fuer"] = ablauf.benutzer(db, z["im_namen_von"])["anzeigename"]
+        a["budget"] = auswertung.budget_fuer(db, a)
+        a["angebot_regel"] = ausnahme.angebot_regel(db)
         if a["status"] == "entwurf":
             # Vorschau des Wegs, so wie er beim Übermitteln entstehen würde
             try:
@@ -785,7 +827,12 @@ def erstelle_app(pfade: Pfade, hintergrund: bool = True) -> FastAPI:
 
     @app.post("/api/ausnahmen")
     def ausnahme_neu(daten: AusnahmeDaten, ich: dict = Depends(angemeldet)):
-        return {"id": ausnahme.speichern(db, ich, daten.model_dump())}
+        return {"id": ausnahme.speichern(db, ich, daten.werte())}
+
+    @app.post("/api/ausnahmen/{aid}/kopie")
+    def ausnahme_kopieren(aid: int, ich: dict = Depends(angemeldet)):
+        _ausnahme(aid, ich)
+        return {"id": ausnahme.kopieren(db, ich, aid)}
 
     @app.get("/api/ausnahmen/{aid}")
     def ausnahme_lesen(aid: int, ich: dict = Depends(angemeldet)):
@@ -793,7 +840,7 @@ def erstelle_app(pfade: Pfade, hintergrund: bool = True) -> FastAPI:
 
     @app.put("/api/ausnahmen/{aid}")
     def ausnahme_aendern(aid: int, daten: AusnahmeDaten, ich: dict = Depends(angemeldet)):
-        ausnahme.speichern(db, ich, daten.model_dump(), aid)
+        ausnahme.speichern(db, ich, daten.werte(), aid)
         return _ausnahme(aid, ich)
 
     @app.delete("/api/ausnahmen/{aid}")
@@ -818,7 +865,7 @@ def erstelle_app(pfade: Pfade, hintergrund: bool = True) -> FastAPI:
 
     @app.post("/api/ausnahmen/{aid}/status")
     def ausnahme_status(aid: int, daten: StatusDaten, ich: dict = Depends(angemeldet)):
-        ausnahme.status_setzen(db, ich, aid, daten.status, daten.notiz)
+        ausnahme.status_setzen(db, ich, aid, daten.status, daten.notiz, daten.bestellnummer, daten.sachkonto)
         return _ausnahme(aid, ich)
 
     @app.post("/api/ausnahmen/{aid}/notiz")
@@ -932,6 +979,88 @@ def erstelle_app(pfade: Pfade, hintergrund: bool = True) -> FastAPI:
                   kostenstelle_id: int | None = None, ich: dict = Depends(statistik_recht)):
         return ablauf.statistik(db, von.isoformat() if von else None, bis.isoformat() if bis else None, benutzer_id, katalog_id, kostenstelle_id)
 
+    @app.get("/api/statistik/ausnahmen")
+    def statistik_ausnahmen(von: date | None = None, bis: date | None = None, benutzer_id: int | None = None,
+                            kostenstelle_id: int | None = None, ich: dict = Depends(statistik_recht)):
+        return auswertung.ausnahme_statistik(db, von.isoformat() if von else None, bis.isoformat() if bis else None, benutzer_id, kostenstelle_id)
+
+    @app.get("/api/statistik/durchlauf")
+    def statistik_durchlauf(von: date | None = None, bis: date | None = None, ich: dict = Depends(statistik_recht)):
+        return auswertung.durchlaufzeiten(db, von.isoformat() if von else None, bis.isoformat() if bis else None)
+
+    @app.get("/api/budgets")
+    def budgets(jahr: int | None = None, ich: dict = Depends(statistik_recht)):
+        return auswertung.budgets(db, jahr or date.today().year)
+
+    @app.get("/api/kostenstellen/{ks_id}/budget")
+    def kostenstelle_budget(ks_id: int, jahr: int | None = None, ich: dict = Depends(angemeldet)):
+        return {"stand": auswertung.budget_stand(db, ks_id, jahr or date.today().year), "modus": auswertung.budget_modus(db)}
+
+    @app.put("/api/kostenstellen/{ks_id}/budget")
+    def kostenstelle_budget_setzen(ks_id: int, daten: BudgetDaten, ich: dict = Depends(verwalten)):
+        if not db.eins("SELECT 1 FROM kostenstellen WHERE id = ?", (ks_id,)):
+            raise fehler(404, "nicht_gefunden")
+        if daten.betrag is None:
+            db.ausfuehren("DELETE FROM kostenstelle_budgets WHERE kostenstelle_id = ? AND jahr = ?", (ks_id, daten.jahr))
+        else:
+            db.ausfuehren("""INSERT INTO kostenstelle_budgets (kostenstelle_id, jahr, betrag) VALUES (?, ?, ?)
+                             ON CONFLICT(kostenstelle_id, jahr) DO UPDATE SET betrag = excluded.betrag""", (ks_id, daten.jahr, daten.betrag))
+        return {"ok": True}
+
+    def _csv(name: str, spalten: list[tuple[str, str]], zeilen: list[dict]) -> Response:
+        return Response(auswertung.csv_bytes(spalten, zeilen), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{name}-{date.today().isoformat()}.csv"',
+                                 "Cache-Control": "private, no-store"})
+
+    @app.get("/api/export/anforderungen")
+    def export_anforderungen(ansicht: str = "meine", status: str | None = None, ich: dict = Depends(angemeldet)):
+        zeilen = ablauf.liste(db, ich, ansicht, status or None)
+        for z in zeilen:
+            z["nummer"] = f"A-{z['id']:04d}"
+            z["status_text"] = _STATUS_TEXT.get(z["status"], z["status"])
+            z["kostenstelle"] = f"{z['kostenstelle_nummer'] or ''} {z['kostenstelle_bezeichnung'] or ''}".strip()
+        return _csv("anforderungen", [
+            ("nummer", "Nr."), ("status_text", "Status"), ("anlass", "Anlass"), ("katalog", "Katalog"), ("antragsteller", "Antragsteller"),
+            ("kostenstelle", "Kostenstelle"), ("sachkonto", "Sachkonto"), ("datum", "Datum"), ("uhrzeit", "Uhrzeit"), ("ort", "Ort"),
+            ("summe", "Summe (€)"), ("bearbeiter", "Liegt bei"), ("uebermittelt", "Übermittelt (UTC)")], zeilen)
+
+    @app.get("/api/export/ausnahmen")
+    def export_ausnahmen(ansicht: str = "meine", status: str | None = None, ich: dict = Depends(angemeldet)):
+        zeilen = ausnahme.liste(db, ich, "ausfuehren" if ansicht == "bestellung" else ansicht, status or None)
+        for z in zeilen:
+            z["nummer"] = ausnahme.nummer(z["id"])
+            z["status_text"] = _STATUS_TEXT.get(z["status"], z["status"])
+            z["kostenstelle"] = f"{z['kostenstelle_nummer'] or ''} {z['kostenstelle_bezeichnung'] or ''}".strip()
+            z["liegt_bei"] = z["station"] if z["status"] == "pruefung" else ""
+        return _csv("ausnahmeantraege", [
+            ("nummer", "Nr."), ("status_text", "Status"), ("titel", "Was"), ("bereich", "Bereich"), ("antragsteller", "Antragsteller"),
+            ("kostenstelle", "Kostenstelle"), ("sachkonto", "Sachkonto"), ("menge", "Menge"), ("einzelpreis", "Preis je Stück (€)"),
+            ("summe", "Summe (€)"), ("laufende_kosten", "Laufende Kosten/Jahr (€)"), ("lieferant", "Lieferant"),
+            ("wunschtermin", "Gewünscht bis"), ("bestellnummer", "Bestellnummer"), ("liegt_bei", "Liegt bei"),
+            ("uebermittelt", "Übermittelt (UTC)")], zeilen)
+
+    _STATISTIK_SPALTEN = [("name", "Antragsteller"), ("anzahl", "Anzahl"), ("summe", "Summe (€)"),
+                          ("anzahl_genehmigt", "Genehmigt Anzahl"), ("summe_genehmigt", "Genehmigt (€)"),
+                          ("anzahl_abgelehnt", "Abgelehnt Anzahl"), ("summe_abgelehnt", "Abgelehnt (€)"),
+                          ("anzahl_offen", "Offen Anzahl"), ("summe_offen", "Offen (€)")]
+
+    @app.get("/api/export/statistik")
+    def export_statistik(art: str = "katalog", von: date | None = None, bis: date | None = None, benutzer_id: int | None = None,
+                         katalog_id: int | None = None, kostenstelle_id: int | None = None, ich: dict = Depends(statistik_recht)):
+        v, b = (von.isoformat() if von else None), (bis.isoformat() if bis else None)
+        if art == "ausnahmen":
+            s_ = auswertung.ausnahme_statistik(db, v, b, benutzer_id, kostenstelle_id)
+        else:
+            s_ = ablauf.statistik(db, v, b, benutzer_id, katalog_id, kostenstelle_id)
+        return _csv(f"statistik-{art}", _STATISTIK_SPALTEN, [*s_["zeilen"], {"name": "Gesamt", **s_["gesamt"]}])
+
+    @app.get("/api/export/budgets")
+    def export_budgets(jahr: int | None = None, ich: dict = Depends(statistik_recht)):
+        zeilen = auswertung.budgets(db, jahr or date.today().year)
+        return _csv(f"budgets-{jahr or date.today().year}", [
+            ("nummer", "Kostenstelle"), ("bezeichnung", "Bezeichnung"), ("budget", "Budget (€)"), ("ausgegeben", "Ausgegeben (€)"),
+            ("gebunden", "Gebunden (€)"), ("beantragt", "Beantragt (€)"), ("frei", "Frei (€)")], zeilen)
+
     @app.get("/api/statistik/filter")
     def statistik_filter(ich: dict = Depends(statistik_recht)):
         return {
@@ -955,6 +1084,9 @@ def erstelle_app(pfade: Pfade, hintergrund: bool = True) -> FastAPI:
             "sitzung_ad_stunden": ad,
             "erinnerung_tage": db.einstellung("erinnerung_tage", ablauf.STANDARD_ERINNERUNG_TAGE),
             "erinnerung_vorgesetzter": bool(db.einstellung("erinnerung_vorgesetzter", False)),
+            "budget_modus": auswertung.budget_modus(db),
+            "angebote_ab": ausnahme.angebot_regel(db)["ab"],
+            "angebote_anzahl": ausnahme.angebot_regel(db)["anzahl"],
             "smtp": smtp,
             "ldap": verzeichnis.einstellungen(db),
             "rechte": list(RECHTE),
@@ -970,7 +1102,10 @@ def erstelle_app(pfade: Pfade, hintergrund: bool = True) -> FastAPI:
         if daten.mail_ereignisse is not None:
             erlaubt = {"neue_aufgabe", "entscheidung", "genehmigt", "erledigt"}
             db.setze_einstellung("mail_ereignisse", {k: v for k, v in daten.mail_ereignisse.items() if k in erlaubt})
-        for feld in ("sicherung_anzahl", "sitzung_inaktiv_stunden", "sitzung_ad_stunden", "erinnerung_tage", "erinnerung_vorgesetzter"):
+        if daten.budget_modus is not None and daten.budget_modus not in auswertung.MODI:
+            raise fehler(400, "budget_modus_unbekannt")
+        for feld in ("sicherung_anzahl", "sitzung_inaktiv_stunden", "sitzung_ad_stunden", "erinnerung_tage", "erinnerung_vorgesetzter",
+                     "budget_modus", "angebote_ab", "angebote_anzahl"):
             wert = getattr(daten, feld)
             if wert is not None:
                 db.setze_einstellung(feld, wert)

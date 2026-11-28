@@ -4,6 +4,7 @@ import {
   api, bestaetigen, datumText, fehlerMelden, formularDialog, geld, grenzeDeckt, h, heute, leeren, melden, nummer, seitMarke, statusMarke, t,
   terminMarke, wegAnzeige, wegBerechnen, zeitText, zustand,
 } from "./basis.js";
+import { budgetBox, druckKnopf, exportKnopf } from "./basis.js";
 import { wartetBei } from "./start.js";
 
 // ---------------------------------------------------------------- Listen
@@ -29,7 +30,8 @@ export async function zeigeListe(wurzel, ansicht) {
   const hinweis = ansicht === "meine" && !ich.kataloge.length ? h("div.info", t("liste.keine_kataloge")) : null;
   const reiter = h("div.reiter");
   const box = h("div.box");
-  leeren(wurzel, kopf, hinweis, reiter, box);
+  const exportHalter = h("div.export-zeile");
+  leeren(wurzel, kopf, hinweis, reiter, box, exportHalter);
 
   function reiterAufbauen() {
     if (ansicht === "genehmigen") {
@@ -44,6 +46,7 @@ export async function zeigeListe(wurzel, ansicht) {
 
   async function laden() {
     reiterAufbauen();
+    leeren(exportHalter, exportKnopf(`anforderungen?ansicht=${unteransicht}${status && ansicht !== "genehmigen" ? `&status=${status}` : ""}`));
     let zeilen;
     try {
       zeilen = await api(`anforderungen?ansicht=${unteransicht}${status && ansicht !== "genehmigen" ? `&status=${status}` : ""}`);
@@ -114,6 +117,7 @@ function kopfdaten(a) {
     eintrag(t("feld.katalog"), a.katalog),
     eintrag(t("feld.kostenstelle"), a.kostenstelle_nummer ? `${a.kostenstelle_nummer} ${a.kostenstelle_bezeichnung || ""}` : ""),
     eintrag(t("feld.antragsteller"), a.antragsteller),
+    a.sachkonto ? eintrag(t("feld.sachkonto"), a.sachkonto) : null,
     a.bemerkung ? eintrag(t("feld.bemerkung"), a.bemerkung) : null
   );
 }
@@ -169,16 +173,51 @@ function zeitleiste(a) {
 
 function zeigeAnsicht(wurzel, a) {
   const aktionen = aktionsleiste(a, (neu) => zeigeAnsicht(wurzel, neu));
+  const darfKopieren = zustand.ich.kataloge.some((k) => k.id === a.katalog_id);
   leeren(
     wurzel,
     h("div.seitenkopf",
-      h("div", h("a.knopf-flach", { href: "javascript:history.back()" }, `← ${t("allgemein.zurueck")}`),
-        h("h1", `${nummer(a.id)} · ${a.anlass || t("liste.ohne_anlass")} `, statusMarke(a.status)))),
+      h("div", h("a.knopf-flach.nicht-drucken", { href: "javascript:history.back()" }, `← ${t("allgemein.zurueck")}`),
+        h("h1", `${nummer(a.id)} · ${a.anlass || t("liste.ohne_anlass")} `, statusMarke(a.status)),
+        h("p.nur-drucken.gedimmt", t("druck.gedruckt", { zeit: new Date().toLocaleString("de-DE") }))),
+      h("div.knopfreihe.nicht-drucken",
+        darfKopieren ? h("button.knopf-flach", { onclick: () => kopieren(`anforderungen/${a.id}/kopie`, (id) => `#/anforderung/${id}/bearbeiten`) },
+          `⧉ ${t("kopie.knopf")}`) : null,
+        druckKnopf())),
     aktionen,
     h("div.spalten",
-      h("div", h("div.box", h("h2", t("anforderung.angaben")), kopfdaten(a)), h("div.box", h("h2", t("anforderung.positionen")), positionstabelle(a.positionen, a.summe))),
+      h("div", h("div.box", h("h2", t("anforderung.angaben")), kopfdaten(a)), h("div.box", h("h2", t("anforderung.positionen")), positionstabelle(a.positionen, a.summe)),
+        budgetBox(a.budget, a.kostenstelle_nummer)),
       h("div.box", h("h2", t("anforderung.verlauf")), zeitleiste(a)))
   );
+}
+
+/** Neuen Entwurf als Kopie anlegen und gleich zum Bearbeiten öffnen */
+export async function kopieren(pfad, ziel) {
+  try {
+    const { id } = await api(pfad, { methode: "POST" });
+    melden(t("kopie.angelegt"));
+    location.hash = ziel(id);
+  } catch (e) {
+    fehlerMelden(e);
+  }
+}
+
+/** Kleiner Hinweis unter der Kostenstellen-Auswahl: wie viel Budget ist noch frei? */
+export function budgetHinweis(select) {
+  const el = h("small.budget-hinweis");
+  const zeigen = async () => {
+    leeren(el);
+    if (!select.value) return;
+    try {
+      const { stand } = await api(`kostenstellen/${select.value}/budget`);
+      if (stand) leeren(el, t("budget.kurz", { frei: geld(stand.frei), budget: geld(stand.budget), jahr: stand.jahr }));
+      el.classList.toggle("negativ", !!stand && stand.frei < 0);
+    } catch {}
+  };
+  select.addEventListener("change", zeigen);
+  zeigen();
+  return el;
 }
 
 function aktionsleiste(a, neu) {
@@ -467,7 +506,7 @@ async function zeigeEditor(wurzel, a) {
     h("div.box",
       h("h2", t("editor.schritt_angaben")),
       h("div.raster", feld("anlass", eingaben.anlass, true), feld("datum", eingaben.datum, true), feld("uhrzeit", eingaben.uhrzeit),
-        feld("ort", eingaben.ort, true), feld("kostenstelle", eingaben.kostenstelle_id, true)),
+        feld("ort", eingaben.ort, true), h("div", feld("kostenstelle", eingaben.kostenstelle_id, true), budgetHinweis(eingaben.kostenstelle_id))),
       feld("bemerkung", eingaben.bemerkung)),
     fehlerEl,
     h("div.knopfreihe", knopfUebermitteln, knopfSpeichern, h("a.knopf-flach", { href: a ? `#/anforderung/${a.id}` : "#/anforderungen" }, t("allgemein.abbrechen")))

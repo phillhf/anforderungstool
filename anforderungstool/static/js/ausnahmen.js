@@ -1,8 +1,10 @@
 // Ausnahmeanträge: Listen, Antrag stellen/bearbeiten, Ansicht mit Strecke (Weg durch die Stellen) und Verlauf
 
 import {
-  ApiFehler, api, bestaetigen, darf, fehlerMelden, formularDialog, geld, h, leeren, melden, seitMarke, statusMarke, t, zeitText, zustand,
+  ApiFehler, api, bestaetigen, budgetBox, darf, datumText, druckKnopf, exportKnopf, fehlerMelden, formularDialog, geld, h, leeren, melden,
+  seitMarke, statusMarke, t, terminMarke, zeitText, zustand,
 } from "./basis.js";
+import { budgetHinweis, kopieren } from "./anforderungen.js";
 
 export function aaNummer(id) {
   return `AA-${String(id).padStart(4, "0")}`;
@@ -37,6 +39,7 @@ export async function zeigeAusnahmeListe(wurzel, ansicht) {
   const zahl = { pruefen: ich.offen_ausnahmen.pruefen, bestellung: ich.offen_ausnahmen.bestellen, meine: ich.offen_ausnahmen.rueckfragen };
 
   const box = h("div.box");
+  const exportHalter = h("div.export-zeile");
   const filter = h("div.reiter.klein");
   leeren(wurzel,
     h("div.seitenkopf",
@@ -44,7 +47,7 @@ export async function zeigeAusnahmeListe(wurzel, ansicht) {
       h("a.knopf", { href: "#/ausnahme/neu" }, `+ ${t("ausnahme.neu")}`)),
     moeglich.length > 1 ? h("div.reiter", moeglich.map((a) => h("a", { href: `#/ausnahmen/${a}`, class: a === ansicht ? "aktiv" : "" },
       t(`ausnahme.ansicht.${a}`), zahl[a] ? h("span.zaehler", zahl[a]) : null))) : null,
-    filter, box);
+    filter, box, exportHalter);
 
   function filterAufbauen() {
     const werte = ansicht === "pruefen" ? null : FILTER[ansicht];
@@ -60,6 +63,7 @@ export async function zeigeAusnahmeListe(wurzel, ansicht) {
   async function laden() {
     filterAufbauen();
     const server = unteransicht === "bestellung" ? "ausfuehren" : unteransicht;
+    leeren(exportHalter, exportKnopf(`ausnahmen?ansicht=${server}${status ? `&status=${status}` : ""}`));
     let zeilen;
     try {
       zeilen = await api(`ausnahmen?ansicht=${server}${status ? `&status=${status}` : ""}`);
@@ -75,7 +79,8 @@ export async function zeigeAusnahmeListe(wurzel, ansicht) {
       h("tbody", zeilen.map((z) => h("tr.klickbar", { onclick: () => (location.hash = `#/ausnahme/${z.id}`) },
         h("td", aaNummer(z.id)),
         h("td", z.titel || h("span.gedimmt", t("liste.ohne_anlass")), z.vertretung_fuer ? h("span.marke-klein.gelb", t("start.fuer", { name: z.vertretung_fuer })) : null),
-        h("td.weg-schmal", z.bereich || "–"),
+        h("td.weg-schmal", z.bereich || "–", z.wunschtermin ? h("small.schritt", t("ausnahme.bis", { datum: datumText(z.wunschtermin) }),
+          ["freigegeben", "bestellt"].includes(z.status) ? terminMarke(z.wunschtermin) : null) : null),
         mitAntragsteller ? h("td", z.antragsteller) : null,
         h("td.betrag", geld(z.summe)),
         h("td.status-zelle",
@@ -113,8 +118,12 @@ function zeigeAnsicht(wurzel, a) {
   const neu = (x) => zeigeAnsicht(wurzel, x);
   leeren(wurzel,
     h("div.seitenkopf",
-      h("div", h("a.knopf-flach", { href: "javascript:history.back()" }, `← ${t("allgemein.zurueck")}`),
-        h("h1", `${aaNummer(a.id)} · ${a.titel || t("liste.ohne_anlass")} `, statusMarke(a.status)))),
+      h("div", h("a.knopf-flach.nicht-drucken", { href: "javascript:history.back()" }, `← ${t("allgemein.zurueck")}`),
+        h("h1", `${aaNummer(a.id)} · ${a.titel || t("liste.ohne_anlass")} `, statusMarke(a.status)),
+        h("p.nur-drucken.gedimmt", t("druck.gedruckt", { zeit: new Date().toLocaleString("de-DE") }))),
+      h("div.knopfreihe.nicht-drucken",
+        h("button.knopf-flach", { onclick: () => kopieren(`ausnahmen/${a.id}/kopie`, (id) => `#/ausnahme/${id}/bearbeiten`) }, `⧉ ${t("kopie.knopf")}`),
+        druckKnopf())),
     aktionsleiste(a, neu),
     h("div.ausnahme-spalten",
       h("div.box.strecke-box", h("h2", t("ausnahme.strecke")), strecke(a)),
@@ -123,14 +132,20 @@ function zeigeAnsicht(wurzel, a) {
           eintrag(t("feld.antragsteller"), a.antragsteller),
           eintrag(t("ausnahme.feld.bereich"), a.bereich),
           eintrag(t("feld.kostenstelle"), a.kostenstelle_nummer ? `${a.kostenstelle_nummer} ${a.kostenstelle_bezeichnung || ""}` : ""),
-          eintrag(t("ausnahme.feld.uebermittelt"), a.uebermittelt ? zeitText(a.uebermittelt) : "")),
+          eintrag(t("ausnahme.feld.uebermittelt"), a.uebermittelt ? zeitText(a.uebermittelt) : ""),
+          eintrag(t("ausnahme.feld.wunschtermin"), a.wunschtermin ? [datumText(a.wunschtermin), " ",
+            ["freigegeben", "bestellt"].includes(a.status) ? terminMarke(a.wunschtermin) : null] : "")),
           a.beschreibung ? h("div.textblock", h("h3", t("ausnahme.feld.beschreibung")), h("p.vortext", a.beschreibung)) : null),
         h("div.box", h("h2", t("ausnahme.kosten")), h("dl.kopfdaten",
           eintrag(t("feld.menge"), zahlText(a.menge)),
           eintrag(t("ausnahme.feld.einzelpreis"), geld(a.einzelpreis)),
           eintrag(t("feld.summe"), h("strong", geld(a.summe))),
           eintrag(t("ausnahme.feld.laufende_kosten"), a.laufende_kosten ? `${geld(a.laufende_kosten)} ${t("ausnahme.pro_jahr")}` : ""),
-          eintrag(t("ausnahme.feld.lieferant"), a.lieferant))),
+          eintrag(t("ausnahme.feld.lieferant"), a.lieferant),
+          eintrag(t("feld.sachkonto"), a.sachkonto),
+          a.bestellnummer ? eintrag(t("ausnahme.feld.bestellnummer"), a.bestellnummer) : null),
+          angeboteAnzeige(a)),
+        budgetBox(a.budget, a.kostenstelle_nummer),
         h("div.box", h("h2", t("ausnahme.feld.begruendung")), h("p.vortext", a.begruendung || "–"),
           a.wirtschaftlichkeit ? [h("h3", t("ausnahme.feld.wirtschaftlichkeit")), h("p.vortext", a.wirtschaftlichkeit)] : null),
         anhangBox(a, () => api(`ausnahmen/${a.id}`).then(neu)),
@@ -262,9 +277,14 @@ function aktionsleiste(a, neu) {
     folge.forEach((s, i) => knoepfe.push(h(i === 0 ? "button.knopf.gruen" : "button.knopf.rand", {
       onclick: () => formularDialog({
         titel: t(`ausnahme.melden.${s}`),
-        felder: [{ name: "notiz", label: t(`ausnahme.melden_notiz.${s}`), typ: "textfeld" }],
+        felder: [
+          s === "bestellt" ? { name: "bestellnummer", label: t("ausnahme.feld.bestellnummer"), wert: a.bestellnummer, attr: { maxLength: 100 } } : null,
+          s === "bestellt" ? { name: "sachkonto", label: t("feld.sachkonto"), wert: a.sachkonto, attr: { maxLength: 60 } } : null,
+          { name: "notiz", label: t(`ausnahme.melden_notiz.${s}`), typ: "textfeld" },
+        ].filter(Boolean),
         speichernText: t(`ausnahme.melden.${s}`),
-        speichern: (w) => api(`ausnahmen/${a.id}/status`, { methode: "POST", daten: { status: s, notiz: w.notiz } }),
+        speichern: (w) => api(`ausnahmen/${a.id}/status`, { methode: "POST", daten: { status: s, notiz: w.notiz,
+          bestellnummer: w.bestellnummer ?? null, sachkonto: w.sachkonto ?? null } }),
       }).then((r) => {
         if (r && r.id) {
           zustand.zaehler?.();
@@ -317,7 +337,7 @@ async function uebermittelnDialog(a) {
 
 function notizBox(a, neu) {
   const feld = h("textarea", { rows: 2, maxLength: 5000, placeholder: t("ausnahme.notiz_platzhalter") });
-  return h("div.box", h("h2", t("ausnahme.notiz_titel")), h("p.hinweis", t("ausnahme.notiz_hilfe")), feld,
+  return h("div.box.nicht-drucken", h("h2", t("ausnahme.notiz_titel")), h("p.hinweis", t("ausnahme.notiz_hilfe")), feld,
     h("div.knopfreihe", { style: { marginTop: "8px" } }, h("button.knopf.rand", {
       onclick: async () => {
         if (!feld.value.trim()) return;
@@ -329,6 +349,22 @@ function notizBox(a, neu) {
         }
       },
     }, t("ausnahme.notiz_senden"))));
+}
+
+/** Vergleichsangebote in der Ansicht: günstigstes und gewähltes markiert */
+function angeboteAnzeige(a) {
+  if (!a.angebote.length && !a.angebot_verzicht) return null;
+  const min = Math.min(...a.angebote.map((x) => x.betrag));
+  return [
+    h("h3", t("angebot.titel")),
+    a.angebote.length ? h("table.tabelle",
+      h("thead", h("tr", h("th", t("angebot.lieferant")), h("th.betrag", t("angebot.betrag")), h("th", t("angebot.bemerkung")))),
+      h("tbody", a.angebote.map((x) => h("tr",
+        h("td", x.lieferant, x.gewaehlt ? h("span.marke-klein", t("angebot.gewaehlt")) : null,
+          a.angebote.length > 1 && x.betrag === min ? h("span.marke-klein.gruen", t("angebot.guenstigstes")) : null),
+        h("td.betrag", geld(x.betrag)), h("td", x.bemerkung || ""))))) : null,
+    a.angebot_verzicht ? h("p", h("strong", `${t("angebot.verzicht")}: `), a.angebot_verzicht) : null,
+  ];
 }
 
 // ---------------------------------------------------------------- Anhänge
@@ -412,7 +448,41 @@ async function zeigeEditor(wurzel, a) {
     lieferant: h("input", { value: a?.lieferant || "", maxLength: 500 }),
     begruendung: h("textarea", { rows: 4, maxLength: 5000, placeholder: t("ausnahme.beispiel.begruendung") }, a?.begruendung || ""),
     wirtschaftlichkeit: h("textarea", { rows: 4, maxLength: 10000, placeholder: t("ausnahme.beispiel.wirtschaftlichkeit") }, a?.wirtschaftlichkeit || ""),
+    wunschtermin: h("input", { type: "date", value: a?.wunschtermin || "" }),
+    sachkonto: h("input", { value: a?.sachkonto || "", maxLength: 60 }),
+    angebot_verzicht: h("textarea", { rows: 2, maxLength: 2000, placeholder: t("angebot.verzicht_beispiel") }, a?.angebot_verzicht || ""),
   };
+  // Vergleichsangebote: Zeilen mit Lieferant, Betrag, Bemerkung und „gewählt“
+  const angebote = (a?.angebote || []).map((x) => ({ ...x }));
+  const angebotBox = h("div");
+  const regel = ich.regeln.angebote;
+  const regelEl = h("p.hinweis");
+  function regelZeigen() {
+    const s = Math.round((zahlWert(e.menge) || 0) * (zahlWert(e.einzelpreis) || 0) * 100) / 100;
+    const noetig = regel.ab > 0 && s >= regel.ab;
+    const fehlt = noetig && angebote.filter((x) => x.lieferant.trim()).length < regel.anzahl;
+    regelEl.className = fehlt ? "warnung" : "hinweis";
+    leeren(regelEl, regel.ab > 0 ? t(fehlt ? "angebot.regel_fehlt" : "angebot.regel", { ab: geld(regel.ab), anzahl: regel.anzahl }) : t("angebot.hilfe"));
+    e.angebot_verzicht.closest(".feld")?.toggleAttribute("hidden", !fehlt && !e.angebot_verzicht.value);
+  }
+  function angeboteZeigen() {
+    leeren(angebotBox,
+      angebote.length ? h("div.angebote", angebote.map((x, i) => h("div.angebot-zeile",
+        h("input", { value: x.lieferant, maxLength: 200, placeholder: t("angebot.lieferant"), oninput: (ev) => { x.lieferant = ev.target.value; regelZeigen(); } }),
+        h("input", { type: "number", min: 0, step: "0.01", value: x.betrag || "", placeholder: t("angebot.betrag"),
+          oninput: (ev) => (x.betrag = Number(ev.target.value) || 0) }),
+        h("input", { value: x.bemerkung || "", maxLength: 500, placeholder: t("angebot.bemerkung"), oninput: (ev) => (x.bemerkung = ev.target.value) }),
+        h("label.haken", h("input", { type: "radio", name: "gewaehlt", checked: !!x.gewaehlt,
+          onchange: () => angebote.forEach((y, j) => (y.gewaehlt = i === j)) }), h("span", t("angebot.gewaehlt"))),
+        h("button.knopf-flach.gefahr", { type: "button", title: t("allgemein.loeschen"), onclick: () => { angebote.splice(i, 1); angeboteZeigen(); } }, "✕")))) : null,
+      h("button.knopf-flach", { type: "button", onclick: () => {
+          angebote.push({ lieferant: "", betrag: 0, bemerkung: "", gewaehlt: !angebote.length });
+          angeboteZeigen();
+          [...angebotBox.querySelectorAll(".angebot-zeile")].pop()?.querySelector("input")?.focus();
+        } },
+        `+ ${t("angebot.neu")}`));
+    regelZeigen();
+  }
   const summeEl = h("div.summe");
   const wegEl = h("div");
   const fehlerEl = h("p.fehlertext", { hidden: true });
@@ -424,8 +494,7 @@ async function zeigeEditor(wurzel, a) {
     const s = Math.round((zahlWert(e.menge) || 0) * (zahlWert(e.einzelpreis) || 0) * 100) / 100;
     summeEl.textContent = `${t("feld.summe")}: ${geld(s)}`;
   }
-  e.menge.addEventListener("input", summeZeigen);
-  e.einzelpreis.addEventListener("input", summeZeigen);
+  for (const el of [e.menge, e.einzelpreis]) el.addEventListener("input", () => { summeZeigen(); regelZeigen(); });
 
   function wegZeigen() {
     const stationen = [ich.vorgesetzter ? `${ich.vorgesetzter}` : null,
@@ -448,6 +517,8 @@ async function zeigeEditor(wurzel, a) {
       kostenstelle_id: e.kostenstelle_id.value ? Number(e.kostenstelle_id.value) : null,
       menge: zahlWert(e.menge) ?? 0, einzelpreis: zahlWert(e.einzelpreis) ?? 0, laufende_kosten: zahlWert(e.laufende_kosten),
       lieferant: e.lieferant.value.trim(), begruendung: e.begruendung.value.trim(), wirtschaftlichkeit: e.wirtschaftlichkeit.value.trim(),
+      wunschtermin: e.wunschtermin.value || null, sachkonto: e.sachkonto.value.trim(), angebot_verzicht: e.angebot_verzicht.value.trim(),
+      angebote: angebote.filter((x) => x.lieferant.trim()),
       fachstellen: [...auswahl],
     };
   }
@@ -511,11 +582,14 @@ async function zeigeEditor(wurzel, a) {
       h("p.notiz", rueckfrage.notiz)) : null,
     h("div.box", h("h2", t("ausnahme.schritt.was")),
       feld("titel", e.titel, true), feld("beschreibung", e.beschreibung),
-      h("div.raster", feld("bereich", e.bereich), feld("kostenstelle_id", e.kostenstelle_id, true))),
+      h("div.raster", feld("bereich", e.bereich), h("div", feld("kostenstelle_id", e.kostenstelle_id, true), budgetHinweis(e.kostenstelle_id)),
+        feld("wunschtermin", e.wunschtermin, false, t("ausnahme.wunschtermin_hilfe")))),
     h("div.box", h("h2", t("ausnahme.schritt.kosten")),
       h("div.raster", feld("menge", e.menge, true), feld("einzelpreis", e.einzelpreis, true),
-        feld("laufende_kosten", e.laufende_kosten, false, t("ausnahme.laufende_kosten_hilfe")), feld("lieferant", e.lieferant)),
-      summeEl),
+        feld("laufende_kosten", e.laufende_kosten, false, t("ausnahme.laufende_kosten_hilfe")), feld("lieferant", e.lieferant),
+        feld("sachkonto", e.sachkonto, false, t("ausnahme.sachkonto_hilfe"))),
+      summeEl,
+      h("h3", t("angebot.titel")), regelEl, angebotBox, feld("angebot_verzicht", e.angebot_verzicht)),
     h("div.box", h("h2", t("ausnahme.schritt.warum")),
       feld("begruendung", e.begruendung, true),
       feld("wirtschaftlichkeit", e.wirtschaftlichkeit, false, t("ausnahme.wirtschaftlichkeit_hilfe"))),
@@ -562,4 +636,5 @@ async function zeigeEditor(wurzel, a) {
   summeZeigen();
   wegZeigen();
   anhaengeZeigen();
+  angeboteZeigen();
 }

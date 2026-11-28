@@ -30,6 +30,9 @@ Für alles, was in keinem Katalog steht, zum Beispiel 10 Bürostühle oder ein m
 - **Statistik:** wer wie viel angefordert hat, nach Zeitraum, Person, Katalog und Kostenstelle.
 - **Erinnerungen:** Liegt eine Anforderung einige Werktage unbearbeitet, bekommt die zuständige Person eine E-Mail.
 - **Tagesliste zum Drucken** für die Ausführenden, mit Gesamtmenge je Produkt.
+- **Budget je Kostenstelle:** Genehmiger sehen, wie viel noch frei ist. Wahlweise ist die Genehmigung gesperrt, wenn es nicht reicht.
+- **Auswertungen:** Statistik, Durchlaufzeiten je Station (wo hängt es?), Budget-Übersicht, Excel-Export.
+- **Kopieren und Drucken/PDF** jeder Anforderung mit dem ganzen Verlauf.
 - **Sicherung:** einmal täglich automatisch.
 - **Update aus dem Tool:** unter *Einstellungen → Update*.
 

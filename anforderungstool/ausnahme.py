@@ -103,6 +103,9 @@ def laden(db, aid: int) -> dict:
     if a is None:
         raise AblaufFehler(404, "nicht_gefunden")
     a["auswahl"] = [r["fachstelle_id"] for r in db.alle("SELECT fachstelle_id FROM ausnahme_auswahl WHERE ausnahme_id = ?", (aid,))]
+    a["angebote"] = db.alle("SELECT lieferant, betrag, bemerkung, gewaehlt FROM ausnahme_angebote WHERE ausnahme_id = ? ORDER BY id", (aid,))
+    for x in a["angebote"]:
+        x["gewaehlt"] = bool(x["gewaehlt"])
     a["stationen"] = stationen(db, aid)
     a["verlauf"] = db.alle("""SELECT v.id, v.zeit, v.aktion, v.notiz, v.station, v.weiter_an,
                                      b.anzeigename AS benutzer, n.anzeigename AS im_namen_von
@@ -172,7 +175,12 @@ def moegliche_aktionen(db, a: dict, ich: dict) -> list[str]:
 
 # --------------------------------------------------------------------------- Anlegen und Bearbeiten
 FELDER = ("titel", "beschreibung", "bereich", "kostenstelle_id", "begruendung", "menge", "einzelpreis", "laufende_kosten",
-          "lieferant", "wirtschaftlichkeit")
+          "lieferant", "wirtschaftlichkeit", "wunschtermin", "sachkonto", "angebot_verzicht")
+
+
+def angebot_regel(db) -> dict:
+    """Ab welcher Summe wie viele Vergleichsangebote nötig sind (ab = 0: keine Regel)."""
+    return {"ab": float(db.einstellung("angebote_ab", 0) or 0), "anzahl": int(db.einstellung("angebote_anzahl", 3) or 3)}
 
 
 def speichern(db, ich: dict, daten: dict, aid: int | None = None) -> int:
@@ -185,6 +193,9 @@ def speichern(db, ich: dict, daten: dict, aid: int | None = None) -> int:
         raise AblaufFehler(400, "fachstelle_unbekannt")
     werte = {k: daten.get(k) for k in FELDER}
     werte["summe"] = round((werte["menge"] or 0) * (werte["einzelpreis"] or 0), 2)
+    werte["sachkonto"] = werte["sachkonto"] or ""
+    werte["angebot_verzicht"] = werte["angebot_verzicht"] or ""
+    angebote = [x for x in daten.get("angebote", []) if (x.get("lieferant") or "").strip()]
     spalten = list(werte)
     with db.transaktion():
         if aid is None:
@@ -200,7 +211,24 @@ def speichern(db, ich: dict, daten: dict, aid: int | None = None) -> int:
             db.ausfuehren("DELETE FROM ausnahme_auswahl WHERE ausnahme_id = ?", (aid,))
         for f in auswahl:
             db.ausfuehren("INSERT INTO ausnahme_auswahl (ausnahme_id, fachstelle_id) VALUES (?, ?)", (aid, f))
+        db.ausfuehren("DELETE FROM ausnahme_angebote WHERE ausnahme_id = ?", (aid,))
+        for x in angebote:
+            db.ausfuehren("INSERT INTO ausnahme_angebote (ausnahme_id, lieferant, betrag, bemerkung, gewaehlt) VALUES (?, ?, ?, ?, ?)",
+                          (aid, x["lieferant"].strip(), x.get("betrag") or 0, (x.get("bemerkung") or "").strip(), int(bool(x.get("gewaehlt")))))
     return aid
+
+
+def kopieren(db, ich: dict, aid: int) -> int:
+    """Neuer Entwurf mit allen Angaben, Häkchen und Angeboten eines bestehenden Antrags (ohne Anhänge und Liefertermin)."""
+    a = laden(db, aid)
+    daten = {k: a[k] for k in FELDER}
+    daten.update(wunschtermin=None, fachstellen=a["auswahl"], angebote=a["angebote"])
+    ks = daten["kostenstelle_id"]
+    if ks is not None and not db.eins("SELECT 1 FROM kostenstellen WHERE id = ? AND aktiv = 1", (ks,)):
+        daten["kostenstelle_id"] = None
+    aktive = {r["id"] for r in db.alle("SELECT id FROM fachstellen WHERE art = 'bedarf' AND aktiv = 1")}
+    daten["fachstellen"] = [f for f in daten["fachstellen"] if f in aktive]
+    return speichern(db, ich, daten)
 
 
 def loeschen(db, pfade, ich: dict, aid: int) -> None:
@@ -267,6 +295,10 @@ def uebermitteln(db, ich: dict, aid: int, notiz: str = "") -> dict:
         fehlt.append("kosten")
     if fehlt:
         raise AblaufFehler(400, "ausnahme_angaben_fehlen", felder=fehlt)
+    regel = angebot_regel(db)
+    anzahl = db.eins("SELECT COUNT(*) AS n FROM ausnahme_angebote WHERE ausnahme_id = ?", (aid,))["n"]
+    if regel["ab"] > 0 and a["summe"] >= regel["ab"] and anzahl < regel["anzahl"] and not (a["angebot_verzicht"] or "").strip():
+        raise AblaufFehler(400, "angebote_fehlen", anzahl=regel["anzahl"], ab=betrag(regel["ab"]))
     auswahl = [r["fachstelle_id"] for r in db.alle("SELECT fachstelle_id FROM ausnahme_auswahl WHERE ausnahme_id = ?", (aid,))]
     with db.transaktion():
         if a["status"] == "entwurf":
@@ -314,6 +346,8 @@ def entscheiden(db, ich: dict, aid: int, aktion: str, notiz: str = "") -> dict:
         raise AblaufFehler(400, "notiz_fehlt")
     st, im_namen = recht["station"], recht["im_namen_von"]
     naechste = None
+    if aktion == "freigeben" and sum(1 for s in stationen(db, aid) if s["status"] == "offen") == 1:
+        _budget_pruefen(db, a)  # letzte Station: danach ist der Antrag endgültig freigegeben
     with db.transaktion():
         if aktion == "freigeben":
             db.ausfuehren("""UPDATE ausnahme_stationen SET status = 'freigegeben', entschieden_von = ?, im_namen_von = ?,
@@ -342,6 +376,14 @@ def entscheiden(db, ich: dict, aid: int, aktion: str, notiz: str = "") -> dict:
     return laden(db, aid)
 
 
+def _budget_pruefen(db, a: dict) -> None:
+    from .auswertung import budget_reicht
+
+    ok, stand = budget_reicht(db, a)
+    if not ok:
+        raise AblaufFehler(409, "budget_reicht_nicht", frei=betrag(stand["frei"]), summe=betrag(a["summe"]), jahr=stand["jahr"])
+
+
 def hinzuziehen(db, ich: dict, aid: int, fachstelle_id: int, notiz: str = "") -> dict:
     a = db.eins("SELECT * FROM ausnahmen WHERE id = ?", (aid,))
     if a is None:
@@ -362,7 +404,8 @@ def hinzuziehen(db, ich: dict, aid: int, fachstelle_id: int, notiz: str = "") ->
     return laden(db, aid)
 
 
-def status_setzen(db, ich: dict, aid: int, neu: str, notiz: str = "") -> dict:
+def status_setzen(db, ich: dict, aid: int, neu: str, notiz: str = "", bestellnummer: str | None = None,
+                  sachkonto: str | None = None) -> dict:
     a = db.eins("SELECT * FROM ausnahmen WHERE id = ?", (aid,))
     if a is None:
         raise AblaufFehler(404, "nicht_gefunden")
@@ -373,6 +416,10 @@ def status_setzen(db, ich: dict, aid: int, neu: str, notiz: str = "") -> dict:
     with db.transaktion():
         db.ausfuehren(f"UPDATE ausnahmen SET status = ?{', abgeschlossen = datetime(?)' if neu == 'erledigt' else ''} WHERE id = ?",
                       (neu, "now", aid) if neu == "erledigt" else (neu, aid))
+        if bestellnummer is not None:
+            db.ausfuehren("UPDATE ausnahmen SET bestellnummer = ? WHERE id = ?", (bestellnummer.strip(), aid))
+        if sachkonto is not None:
+            db.ausfuehren("UPDATE ausnahmen SET sachkonto = ? WHERE id = ?", (sachkonto.strip(), aid))
         _verlauf(db, aid, ich["id"], neu, (notiz or "").strip())
     _benachrichtigen_antragsteller(db, aid, neu, notiz)
     return laden(db, aid)
@@ -432,7 +479,8 @@ def anhang_loeschen(db, pfade, ich: dict, h: dict) -> None:
 
 # --------------------------------------------------------------------------- Listen
 _BASIS = """SELECT a.id, a.titel, a.status, a.summe, a.bereich, a.erstellt, a.uebermittelt, a.antragsteller_id,
-                   s.anzeigename AS antragsteller, ks.nummer AS kostenstelle_nummer,
+                   a.menge, a.einzelpreis, a.laufende_kosten, a.lieferant, a.wunschtermin, a.sachkonto, a.bestellnummer,
+                   s.anzeigename AS antragsteller, ks.nummer AS kostenstelle_nummer, ks.bezeichnung AS kostenstelle_bezeichnung,
                    COALESCE((SELECT MAX(v.zeit) FROM ausnahme_verlauf v WHERE v.ausnahme_id = a.id), a.erstellt) AS seit,
                    st.art AS station_art, st.benutzer_id AS station_benutzer, st.fachstelle_id AS station_fachstelle,
                    COALESCE(f.name, sb.anzeigename) AS station
@@ -541,6 +589,8 @@ def _text(db, a: dict, einleitung: str, notiz: str = "") -> str:
     ]
     if a["laufende_kosten"]:
         teile.append(f"Laufende Kosten pro Jahr: {betrag(a['laufende_kosten'])}")
+    if a.get("wunschtermin"):
+        teile.append(f"Gewünscht bis: {date.fromisoformat(a['wunschtermin']).strftime('%d.%m.%Y')}")
     teile += ["", "Begründung:", a["begruendung"] or "–"]
     weg = " → ".join(("✓ " if s["status"] == "freigegeben" else "") + s["name"] for s in a["stationen"])
     if weg:

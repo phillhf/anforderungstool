@@ -145,7 +145,7 @@ def ausfuehrende(db, katalog_id: int) -> list[dict]:
 
 # --------------------------------------------------------------------------- Lesen
 def laden(db, anforderung_id: int) -> dict:
-    a = db.eins("""SELECT a.*, k.name AS katalog, ks.nummer AS kostenstelle_nummer, ks.bezeichnung AS kostenstelle_bezeichnung,
+    a = db.eins("""SELECT a.*, k.name AS katalog, k.sachkonto, ks.nummer AS kostenstelle_nummer, ks.bezeichnung AS kostenstelle_bezeichnung,
                           s.anzeigename AS antragsteller, g.anzeigename AS bearbeiter
                      FROM anforderungen a
                      JOIN kataloge k ON k.id = a.katalog_id
@@ -289,6 +289,7 @@ def uebermitteln(db, ich: dict, anforderung_id: int, notiz: str = "") -> dict:
         antragsteller = benutzer(db, ich["id"])
         erneut = a["status"] == "rueckfrage"
         if grenze_deckt(antragsteller["grenze"], summe):
+            _budget_pruefen(db, a, summe)
             db.ausfuehren("""UPDATE anforderungen SET summe = ?, status = 'genehmigt', bearbeiter_id = NULL,
                              uebermittelt = datetime('now') WHERE id = ?""", (summe, anforderung_id))
             _verlauf(db, anforderung_id, ich["id"], "erneut_uebermittelt" if erneut else "uebermittelt", notiz, summe=summe)
@@ -305,6 +306,28 @@ def uebermitteln(db, ich: dict, anforderung_id: int, notiz: str = "") -> dict:
     else:
         _benachrichtigen_aufgabe(db, anforderung_id, naechster)
     return laden(db, anforderung_id)
+
+
+def _budget_pruefen(db, a: dict, summe: float) -> None:
+    """Im Budget-Modus „stopp“: endgültige Genehmigung nur, wenn die Summe noch ins freie Budget der Kostenstelle passt."""
+    from .auswertung import budget_reicht
+
+    ok, stand = budget_reicht(db, {**a, "summe": summe})
+    if not ok:
+        raise AblaufFehler(409, "budget_reicht_nicht", frei=betrag(stand["frei"]), summe=betrag(summe), jahr=stand["jahr"])
+
+
+def kopieren(db, ich: dict, anforderung_id: int) -> int:
+    """Neuer Entwurf mit Katalog, Angaben und Produkten einer bestehenden Anforderung (ohne Datum)."""
+    a = laden(db, anforderung_id)
+    if a["katalog_id"] not in kataloge_fuer(db, ich["id"], "nutzer"):
+        raise AblaufFehler(403, "katalog_nicht_erlaubt")
+    aktive = {r["id"] for r in db.alle("SELECT id FROM produkte WHERE katalog_id = ? AND aktiv = 1", (a["katalog_id"],))}
+    return speichern(db, ich, {
+        "katalog_id": a["katalog_id"], "kostenstelle_id": a["kostenstelle_id"], "anlass": a["anlass"], "datum": None,
+        "uhrzeit": a["uhrzeit"], "ort": a["ort"], "bemerkung": a["bemerkung"],
+        "positionen": [{"produkt_id": p["produkt_id"], "menge": p["menge"]} for p in a["positionen"] if p["produkt_id"] in aktive],
+    })
 
 
 def _naechster(db, person: dict) -> dict:
@@ -340,6 +363,7 @@ def entscheiden(db, ich: dict, anforderung_id: int, aktion: str, notiz: str = ""
             _verlauf(db, anforderung_id, ich["id"], "rueckfrage", notiz, im_namen_von=im_namen)
         elif aktion == "genehmigen":
             if grenze_deckt(zustaendig["grenze"], a["summe"]):
+                _budget_pruefen(db, a, a["summe"])
                 db.ausfuehren("UPDATE anforderungen SET status = 'genehmigt', bearbeiter_id = NULL WHERE id = ?", (anforderung_id,))
                 _verlauf(db, anforderung_id, ich["id"], "genehmigt", notiz, im_namen_von=im_namen)
             else:
@@ -376,8 +400,8 @@ def erledigen(db, ich: dict, anforderung_id: int, notiz: str = "") -> dict:
 # --------------------------------------------------------------------------- Listen
 def liste(db, ich: dict, ansicht: str, status: str | None = None) -> list[dict]:
     basis = """SELECT a.id, a.status, a.summe, a.anlass, a.datum, a.uhrzeit, a.ort, a.erstellt, a.uebermittelt, a.bearbeiter_id,
-                      k.name AS katalog, s.anzeigename AS antragsteller, g.anzeigename AS bearbeiter,
-                      ks.nummer AS kostenstelle_nummer,
+                      k.name AS katalog, k.sachkonto, s.anzeigename AS antragsteller, g.anzeigename AS bearbeiter,
+                      ks.nummer AS kostenstelle_nummer, ks.bezeichnung AS kostenstelle_bezeichnung,
                       COALESCE((SELECT MAX(v.zeit) FROM verlauf v WHERE v.anforderung_id = a.id), a.erstellt) AS seit
                  FROM anforderungen a
                  JOIN kataloge k ON k.id = a.katalog_id
