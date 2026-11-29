@@ -129,7 +129,8 @@ function positionstabelle(positionen, summe) {
       "table.tabelle",
       h("thead", h("tr", h("th", t("feld.produkt")), h("th.betrag", t("feld.menge")), h("th.betrag", t("feld.preis")), h("th.betrag", t("feld.betrag")))),
       h("tbody", positionen.map((p) =>
-        h("tr", h("td", p.name), h("td.betrag", `${String(p.menge).replace(".", ",")} ${p.einheit}`), h("td.betrag", geld(p.preis)), h("td.betrag", geld(p.preis * p.menge))))),
+        h("tr", h("td", p.name, p.artikelnummer ? h("small.gedimmt", ` · ${t("punchout.artikelnummer", { nr: p.artikelnummer })}`) : null),
+          h("td.betrag", `${String(p.menge).replace(".", ",")} ${p.einheit}`), h("td.betrag", geld(p.preis)), h("td.betrag", geld(p.preis * p.menge))))),
       h("tfoot", h("tr", h("td", { colSpan: 3 }, t("feld.summe")), h("td.betrag", geld(summe))))
     )
   );
@@ -359,11 +360,12 @@ async function zeigeEditor(wurzel, a) {
   };
   const katalogAuswahl = h("select", {
     onchange: async (e) => {
-      if (mengen.size && !(await bestaetigen(t("editor.katalog_wechseln"), t("editor.wechseln")))) {
+      if ((mengen.size || shopPositionen.length) && !(await bestaetigen(t("editor.katalog_wechseln"), t("editor.wechseln")))) {
         e.target.value = katalogId ?? "";
         return;
       }
       mengen.clear();
+      shopPositionen = [];
       katalogId = e.target.value ? Number(e.target.value) : null;
       produkteLaden();
     },
@@ -378,10 +380,60 @@ async function zeigeEditor(wurzel, a) {
 
   function summeZeigen() {
     let s = 0;
-    for (const p of produkte) s += (mengen.get(p.id) || 0) * p.preis;
+    if (istPunchout()) for (const p of shopPositionen) s += p.menge * p.preis;
+    else for (const p of produkte) s += (mengen.get(p.id) || 0) * p.preis;
     s = Math.round(s * 100) / 100;
     summeEl.textContent = `${t("feld.summe")}: ${geld(s)}`;
     leeren(wegEl, wegHinweis(s));
+  }
+
+  // Punchout: Positionen aus dem Shop-Warenkorb (Menge änderbar, Artikel entfernbar, Preise fest)
+  let shopPositionen = (a?.positionen || []).filter((p) => p.produkt_id === null).map((p) => ({ ...p }));
+  const istPunchout = () => kataloge.find((k) => k.id === katalogId)?.art === "punchout";
+
+  async function zumShop() {
+    fehlerEl.hidden = true;
+    try {
+      const id = await speichern(); // Angaben nicht verlieren: erst als Entwurf sichern
+      location.href = `api/punchout/${katalogId}/start?anforderung_id=${id}`;
+    } catch (e) {
+      fehlerEl.textContent = e.message;
+      fehlerEl.hidden = false;
+    }
+  }
+
+  function shopZeigen(k) {
+    const name = k?.name || kataloge.find((x) => x.id === katalogId)?.name || "";
+    if (!shopPositionen.length) {
+      leeren(produktBox, h("div.punchout-start", h("p", t("punchout.editor_leer", { name })),
+        h("button.knopf", { type: "button", onclick: zumShop }, `🛒 ${t("punchout.zum_shop", { name })}`)));
+      summeZeigen();
+      return;
+    }
+    leeren(produktBox,
+      h("p.hinweis", t("punchout.editor_hilfe")),
+      h("div.tabelle-rahmen", h("table.tabelle",
+        h("thead", h("tr", h("th", t("feld.produkt")), h("th.betrag", t("feld.preis")), h("th.betrag", t("feld.menge")), h("th.betrag", t("feld.betrag")), h("th"))),
+        h("tbody", shopPositionen.map((p) => {
+          const betrag = h("td.betrag", geld(p.menge * p.preis));
+          return h("tr",
+            h("td.produkt-name", p.name, p.artikelnummer ? h("small", t("punchout.artikelnummer", { nr: p.artikelnummer })) : null),
+            h("td.betrag", `${geld(p.preis)} / ${p.einheit}`),
+            h("td.betrag", h("input.menge", { type: "number", min: 0, step: "any", value: p.menge, oninput: (e) => {
+              p.menge = Number(e.target.value.replace(",", ".")) || 0;
+              betrag.textContent = geld(p.menge * p.preis);
+              summeZeigen();
+            } })),
+            betrag,
+            h("td.aktionen", h("button.knopf-flach.gefahr", { type: "button", title: t("allgemein.loeschen"), onclick: () => {
+              shopPositionen = shopPositionen.filter((x) => x !== p);
+              shopZeigen(k);
+            } }, "✕")));
+        })))),
+      h("div.knopfreihe", { style: { marginTop: "10px" } },
+        h("button.knopf.rand", { type: "button", onclick: zumShop }, `🛒 ${t("punchout.neu_einkaufen", { name })}`),
+        h("small.gedimmt", t("punchout.neu_einkaufen_hilfe"))));
+    summeZeigen();
   }
 
   async function produkteLaden() {
@@ -390,6 +442,7 @@ async function zeigeEditor(wurzel, a) {
       summeEl.textContent = "";
       return;
     }
+    if (istPunchout()) return shopZeigen(null);
     const k = await api(`kataloge/${katalogId}`);
     produkte = k.produkte.filter((p) => p.aktiv);
     if (!produkte.length) {
@@ -432,7 +485,9 @@ async function zeigeEditor(wurzel, a) {
       uhrzeit: eingaben.uhrzeit.value,
       ort: eingaben.ort.value.trim(),
       bemerkung: eingaben.bemerkung.value.trim(),
-      positionen: [...mengen].map(([produkt_id, menge]) => ({ produkt_id, menge })),
+      positionen: istPunchout()
+        ? shopPositionen.filter((p) => p.menge > 0).map((p) => ({ position_id: p.id, menge: p.menge }))
+        : [...mengen].map(([produkt_id, menge]) => ({ produkt_id, menge })),
     };
   }
 

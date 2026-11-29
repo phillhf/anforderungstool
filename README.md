@@ -25,6 +25,7 @@ Für alles, was in keinem Katalog steht, zum Beispiel 10 Bürostühle oder ein m
 - **Hierarchie:** Jede Person hat einen Vorgesetzten und eine Freigabegrenze pro Anforderung (0 €, ein Betrag oder unbegrenzt). Wer innerhalb der eigenen Grenze liegt, genehmigt sich selbst.
 - **Vertretung:** Für einen Zeitraum entscheidet eine andere Person im eigenen Namen. Im Verlauf steht „… in Vertretung für …“.
 - **Kataloge:** Produkte mit Preis und Einheit. Pro Katalog legt man fest, wer anfordern, wer Produkte pflegen und wer ausführen darf.
+- **Punchout-Shops:** Einkaufen direkt im Shop eines Lieferanten (OCI oder cXML). Der Warenkorb kommt als Anforderung zurück und läuft durch die normale Genehmigung. Zum Ausprobieren gibt es `werkzeuge/testshop.py`.
 - **Kostenstellen:** eine Liste, dazu eine Standard-Kostenstelle je Person.
 - **E-Mails** über SMTP. Pro Ereignis lässt sich ein- und ausschalten, ob eine E-Mail rausgeht.
 - **Statistik:** wer wie viel angefordert hat, nach Zeitraum, Person, Katalog und Kostenstelle.

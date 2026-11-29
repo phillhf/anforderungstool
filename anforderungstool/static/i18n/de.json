@@ -538,7 +538,11 @@
     "anhang_zu_gross": "Die Datei ist zu groß (höchstens {mb} MB).",
     "budget_reicht_nicht": "Das Budget der Kostenstelle reicht nicht: noch {frei} frei ({jahr}), benötigt {summe}. Die endgültige Genehmigung ist gesperrt.",
     "budget_modus_unbekannt": "Unbekannter Budget-Modus.",
-    "angebote_fehlen": "Ab {ab} sind {anzahl} Vergleichsangebote nötig. Bitte ergänzen oder begründen, warum es weniger sind."
+    "angebote_fehlen": "Ab {ab} sind {anzahl} Vergleichsangebote nötig. Bitte ergänzen oder begründen, warum es weniger sind.",
+    "katalog_art": "Unbekannte Art des Katalogs.",
+    "punchout_protokoll": "Bitte OCI oder cXML wählen.",
+    "punchout_url": "Die Shop-Adresse muss mit http:// oder https:// beginnen.",
+    "kein_punchout": "Dieser Katalog ist kein Punchout-Shop (oder nicht aktiv)."
   },
   "start": {
     "titel": "Hallo {name}",
@@ -858,5 +862,34 @@
   },
   "export": {
     "knopf": "Excel (CSV)"
+  },
+  "punchout": {
+    "marke": "Punchout-Shop",
+    "art": "Art des Katalogs",
+    "art_produkte": "Eigene Produkte mit Preisen (im Tool gepflegt)",
+    "art_punchout": "Punchout-Shop eines Lieferanten (OCI oder cXML)",
+    "art_hilfe": "Bei einem Punchout-Shop kauft man direkt im Shop des Lieferanten ein, der Warenkorb kommt als Anforderung zurück.",
+    "einstellungen": "Shop-Zugang",
+    "einstellungen_hilfe": "Die Daten bekommst du vom Lieferanten (Punchout- oder OCI-Zugang für Ihr Haus).",
+    "protokoll": "Verfahren",
+    "protokoll_oci": "OCI (Open Catalog Interface, SAP) – in Deutschland am häufigsten",
+    "protokoll_cxml": "cXML (z. B. Amazon Business, internationale Lieferanten)",
+    "url": "Shop-Adresse",
+    "url_hilfe": "OCI: die Einstiegsadresse des Shops. cXML: die Adresse für den PunchOutSetupRequest.",
+    "benutzer": "Benutzername (USERNAME)",
+    "passwort": "Passwort (PASSWORD)",
+    "methode": "Übergabe an den Shop",
+    "methode_hilfe": "Fast immer POST. Nur ändern, wenn der Lieferant GET verlangt.",
+    "parameter": "Zusätzliche Felder (optional)",
+    "parameter_hilfe": "Je Zeile „name=wert“, z. B. Kundennummer oder Sprache, wenn der Lieferant das vorgibt.",
+    "cxml_hilfe": "Identitäten und Shared Secret gibt der Lieferant vor.",
+    "sender_hilfe": "Leer = wie From Identity.",
+    "katalog_text": "Die Produkte kommen aus dem Shop des Lieferanten ({protokoll}). Wer diesem Katalog zum Anfordern zugeordnet ist, sieht in der Anforderung den Knopf „Zum Shop“.",
+    "editor_leer": "Die Produkte kommen aus dem Shop „{name}“. Dort einkaufen und den Warenkorb ins Anforderungstool übertragen – er landet dann hier.",
+    "zum_shop": "Zum Shop: {name}",
+    "editor_hilfe": "Warenkorb aus dem Shop. Mengen lassen sich ändern und Artikel entfernen; die Preise kommen aus dem Shop.",
+    "neu_einkaufen": "Neu im Shop einkaufen",
+    "neu_einkaufen_hilfe": "Ersetzt den Warenkorb durch einen neuen aus dem Shop.",
+    "artikelnummer": "Art.-Nr. {nr}"
   }
 }

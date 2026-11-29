@@ -1,5 +1,16 @@
 # Änderungen
 
+## [0.5.0] – 29.11.2026
+
+Neu: **Punchout-Kataloge** – einkaufen direkt im Shop eines Lieferanten.
+
+- Ein Katalog kann jetzt ein **Punchout-Shop** sein. Unterstützt werden **OCI** (Open Catalog Interface, in Deutschland am verbreitetsten) und **cXML**. Zugangsdaten, Zusatzfelder (z. B. Kundennummer) bzw. cXML-Identitäten und Shared Secret trägt der Admin am Katalog ein.
+- In der Anforderung führt **„Zum Shop“** in den Shop des Lieferanten. Nach dem Einkauf kommt der Warenkorb mit Artikelnummern und Preisen als Entwurf zurück. Was schon eingetragen war (Anlass, Termin …), bleibt erhalten.
+- Mengen lassen sich danach noch ändern und Artikel entfernen. Die Preise kommen fest aus dem Shop. „Neu im Shop einkaufen“ ersetzt den Warenkorb.
+- Danach läuft die gewohnte Genehmigungskette mit Freigabegrenzen, Budget, Erledigt-Meldung und E-Mails (mit Artikelnummern).
+- Die Rücksprung-Adresse gilt nur einmal und nur wenige Stunden. Übernommen werden nur Euro-Preise.
+- Zum Ausprobieren ohne echten Lieferanten: `werkzeuge/testshop.py` (OCI und cXML).
+
 ## [0.4.0] – 28.11.2026
 
 Neu nach dem Vergleich mit anderer Einkaufssoftware.

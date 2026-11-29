@@ -15,10 +15,10 @@ from datetime import date
 from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from . import APP_NAME, __version__, ablauf, auth, ausnahme, auswertung, mail, verzeichnis, wartung
+from . import APP_NAME, __version__, ablauf, auth, ausnahme, auswertung, mail, punchout, verzeichnis, wartung
 from .config import Pfade, static_ordner
 from .db import KATALOG_ROLLEN, RECHTE, Datenbank
 
@@ -67,7 +67,8 @@ class BenutzerDaten(BaseModel):
 
 
 class Position(BaseModel):
-    produkt_id: int
+    produkt_id: int | None = None   # Katalog mit eigenen Produkten
+    position_id: int | None = None  # Punchout: bestehende Position aus dem Shop-Warenkorb
     menge: float = Field(ge=0, le=1_000_000)
 
 
@@ -91,12 +92,30 @@ class Entscheidung(BaseModel):
     notiz: str = Field(default="", max_length=2000)
 
 
+class PunchoutDaten(BaseModel):
+    protokoll: str = "oci"
+    url: str = Field(default="", max_length=500)
+    methode: str = "post"
+    benutzer: str = Field(default="", max_length=200)
+    passwort: str | None = None  # None = unverändert
+    parameter: str = Field(default="", max_length=2000)
+    from_domain: str = Field(default="NetworkID", max_length=100)
+    from_identity: str = Field(default="", max_length=200)
+    to_domain: str = Field(default="NetworkID", max_length=100)
+    to_identity: str = Field(default="", max_length=200)
+    sender_domain: str = Field(default="NetworkID", max_length=100)
+    sender_identity: str = Field(default="", max_length=200)
+    shared_secret: str | None = None  # None = unverändert
+
+
 class KatalogDaten(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     beschreibung: str = Field(default="", max_length=1000)
     email: str = Field(default="", max_length=500)
     sachkonto: str = Field(default="", max_length=60)
     aktiv: bool = True
+    art: str = "produkte"  # „produkte“ oder „punchout“
+    punchout: PunchoutDaten | None = None
 
 
 class Zuordnung(BaseModel):
@@ -427,7 +446,7 @@ def erstelle_app(pfade: Pfade, hintergrund: bool = True) -> FastAPI:
             "grenze": b["grenze"],
             "kostenstelle_id": b["kostenstelle_id"],
             "vorgesetzter": v["anzeigename"] if v else None,
-            "kataloge": db.alle(f"SELECT id, name, beschreibung FROM kataloge WHERE id IN ({','.join('?' * len(k)) or 'NULL'}) ORDER BY name",
+            "kataloge": db.alle(f"SELECT id, name, beschreibung, art FROM kataloge WHERE id IN ({','.join('?' * len(k)) or 'NULL'}) ORDER BY name",
                                 tuple(k)),
             "pfleger": bool(ablauf.kataloge_fuer(db, ich["id"], "pfleger")),
             "ausfuehrender": bool(ablauf.kataloge_fuer(db, ich["id"], "ausfuehrender")),
@@ -537,9 +556,70 @@ def erstelle_app(pfade: Pfade, hintergrund: bool = True) -> FastAPI:
             raise fehler(404, "nicht_gefunden")
         return k
 
+    # ---------------------------------------------------------------- Punchout
+    app.state.punchout_senden = None  # Tests setzen hier eine Ersatzverbindung für cXML
+
+    def _basisadresse(request: Request) -> str:
+        return (db.einstellung("adresse", "") or "").rstrip("/") or str(request.base_url).rstrip("/")
+
+    @app.get("/api/punchout/{katalog_id}/start", include_in_schema=False)
+    def punchout_start(katalog_id: int, request: Request, anforderung_id: int | None = None, ich: dict = Depends(angemeldet)):
+        k = _katalog(katalog_id)
+        if k["art"] != "punchout" or not k["aktiv"]:
+            raise fehler(400, "kein_punchout")
+        if katalog_id not in ablauf.kataloge_fuer(db, ich["id"], "nutzer"):
+            raise fehler(403, "katalog_nicht_erlaubt")
+        if anforderung_id is not None:
+            a = db.eins("SELECT antragsteller_id, status FROM anforderungen WHERE id = ?", (anforderung_id,))
+            if a is None or a["antragsteller_id"] != ich["id"] or a["status"] not in ablauf.BEARBEITBAR:
+                raise fehler(409, "nicht_bearbeitbar")
+        cfg = punchout.konfiguration(k)
+        token = punchout.sitzung_anlegen(db, ich["id"], katalog_id, anforderung_id)
+        hook = f"{_basisadresse(request)}/api/punchout/rueckgabe/{token}"
+        if cfg["protokoll"] == "oci":
+            return HTMLResponse(punchout.weiterleitung_html(cfg["url"], punchout.oci_felder(cfg, hook), cfg["methode"], k["name"]),
+                                headers={"Cache-Control": "no-store"})
+        try:
+            start = punchout.cxml_startseite(cfg, hook, token[:16], ablauf.benutzer(db, ich["id"]) | {"benutzername": ich.get("benutzername", "")},
+                                             app.state.punchout_senden)
+        except punchout.PunchoutFehler as ex:
+            return HTMLResponse(punchout.fehlerseite(_punchout_text(ex)), status_code=502)
+        return RedirectResponse(start, status_code=303)
+
+    _PUNCHOUT_TEXTE = {
+        "punchout_sitzung_ungueltig": "Der Rücksprung aus dem Shop ist abgelaufen oder wurde schon verwendet. Bitte den Einkauf im Tool neu starten.",
+        "punchout_warenkorb_leer": "Der Shop hat einen leeren Warenkorb zurückgeschickt.",
+        "punchout_warenkorb_ungueltig": "Der Warenkorb aus dem Shop konnte nicht gelesen werden.",
+        "punchout_waehrung": "Der Warenkorb enthält Preise in einer anderen Währung ({waehrung}). Übernommen werden nur Euro-Preise.",
+        "punchout_shop_fehler": "Der Shop hat die Anmeldung abgelehnt oder ist nicht erreichbar: {text}",
+        "katalog_nicht_erlaubt": "Dieser Katalog ist dir nicht (mehr) zugewiesen.",
+    }
+
+    def _punchout_text(ex) -> str:
+        return _PUNCHOUT_TEXTE.get(ex.code, ex.code).format(**{k: v for k, v in ex.extra.items()})
+
+    @app.api_route("/api/punchout/rueckgabe/{token}", methods=["GET", "POST"], include_in_schema=False)
+    async def punchout_rueckgabe(token: str, request: Request):
+        # Kommt vom Browser, aber von der Seite des Shops: ohne Sitzungs-Cookie, zugeordnet über das einmalige Token
+        roh = await request.body()
+        if len(roh) > 5_000_000:
+            return HTMLResponse(punchout.fehlerseite(_PUNCHOUT_TEXTE["punchout_warenkorb_ungueltig"]), status_code=413)
+        typ = request.headers.get("content-type", "")
+        felder = punchout.formular_lesen(b"" if "xml" in typ else roh, typ, request.url.query)
+        try:
+            sitzung = punchout.sitzung_einloesen(db, token)
+            artikel = punchout.warenkorb_lesen(felder, roh if "xml" in typ else b"")
+            aid = punchout.warenkorb_uebernehmen(db, sitzung, artikel)
+        except (punchout.PunchoutFehler, ablauf.AblaufFehler) as ex:
+            log.info("Punchout-Rückgabe abgelehnt: %s", ex.code)
+            return HTMLResponse(punchout.fehlerseite(_punchout_text(ex)), status_code=400)
+        log.info("Punchout-Warenkorb mit %s Artikeln als Anforderung %s übernommen", len(artikel), aid)
+        return RedirectResponse(f"/#/anforderung/{aid}/bearbeiten", status_code=303)
+
     @app.get("/api/kataloge")
     def kataloge(ich: dict = Depends(angemeldet)):
-        zeilen = db.alle("""SELECT k.*, (SELECT COUNT(*) FROM produkte p WHERE p.katalog_id = k.id) AS produkte,
+        zeilen = db.alle("""SELECT k.id, k.name, k.beschreibung, k.email, k.aktiv, k.sachkonto, k.art,
+                                   (SELECT COUNT(*) FROM produkte p WHERE p.katalog_id = k.id) AS produkte,
                                    (SELECT COUNT(*) FROM katalog_zuordnung z WHERE z.katalog_id = k.id AND z.rolle = 'nutzer') AS nutzer
                               FROM kataloge k ORDER BY k.name""")
         rollen = {}
@@ -562,24 +642,45 @@ def erstelle_app(pfade: Pfade, hintergrund: bool = True) -> FastAPI:
         pflege = admin or "pfleger" in rollen
         k["produkte"] = db.alle(f"SELECT * FROM produkte WHERE katalog_id = ? {'' if pflege else 'AND aktiv = 1'} ORDER BY reihenfolge, name",
                                 (katalog_id,))
-        k["darf_pflegen"] = pflege
+        k["darf_pflegen"] = pflege and k["art"] != "punchout"
+        cfg = punchout.konfiguration(k)
+        k.pop("punchout", None)
         if admin:
+            k["punchout"] = punchout.fuer_anzeige(cfg)
             k["zuordnung"] = {rolle: [r["benutzer_id"] for r in db.alle(
                 "SELECT benutzer_id FROM katalog_zuordnung WHERE katalog_id = ? AND rolle = ?", (katalog_id, rolle))] for rolle in KATALOG_ROLLEN}
         return k
 
+    def _punchout_werte(daten: KatalogDaten, bisher: dict | None) -> str:
+        if daten.art not in ("produkte", "punchout"):
+            raise fehler(400, "katalog_art")
+        if daten.art != "punchout":
+            return json.dumps(bisher or {})
+        p_ = daten.punchout or PunchoutDaten()
+        if p_.protokoll not in punchout.PROTOKOLLE or p_.methode not in ("post", "get"):
+            raise fehler(400, "punchout_protokoll")
+        if not re.match(r"^https?://", p_.url.strip()):
+            raise fehler(400, "punchout_url")
+        neu = p_.model_dump()
+        neu["url"] = p_.url.strip()
+        for geheim in ("passwort", "shared_secret"):
+            if neu[geheim] is None:
+                neu[geheim] = (bisher or {}).get(geheim, "")
+        return json.dumps(neu)
+
     @app.post("/api/kataloge")
     def katalog_neu(daten: KatalogDaten, ich: dict = Depends(verwalten)):
-        kid = db.ausfuehren("INSERT INTO kataloge (name, beschreibung, email, aktiv, sachkonto) VALUES (?, ?, ?, ?, ?)",
-                            (daten.name.strip(), daten.beschreibung, _email_pruefen(daten.email, True), int(daten.aktiv), daten.sachkonto.strip()))
+        kid = db.ausfuehren("INSERT INTO kataloge (name, beschreibung, email, aktiv, sachkonto, art, punchout) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            (daten.name.strip(), daten.beschreibung, _email_pruefen(daten.email, True), int(daten.aktiv), daten.sachkonto.strip(),
+                             daten.art, _punchout_werte(daten, None)))
         return {"id": kid}
 
     @app.put("/api/kataloge/{katalog_id}")
     def katalog_aendern(katalog_id: int, daten: KatalogDaten, ich: dict = Depends(verwalten)):
-        _katalog(katalog_id)
-        db.ausfuehren("UPDATE kataloge SET name = ?, beschreibung = ?, email = ?, aktiv = ?, sachkonto = ? WHERE id = ?",
+        k = _katalog(katalog_id)
+        db.ausfuehren("UPDATE kataloge SET name = ?, beschreibung = ?, email = ?, aktiv = ?, sachkonto = ?, art = ?, punchout = ? WHERE id = ?",
                       (daten.name.strip(), daten.beschreibung, _email_pruefen(daten.email, True), int(daten.aktiv), daten.sachkonto.strip(),
-                       katalog_id))
+                       daten.art, _punchout_werte(daten, punchout.konfiguration(k)), katalog_id))
         return {"ok": True}
 
     @app.delete("/api/kataloge/{katalog_id}")

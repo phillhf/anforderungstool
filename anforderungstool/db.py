@@ -243,6 +243,19 @@ MIGRATIONEN: list[str] = [
     ALTER TABLE ausnahmen ADD COLUMN angebot_verzicht TEXT NOT NULL DEFAULT '';
     ALTER TABLE kataloge ADD COLUMN sachkonto TEXT NOT NULL DEFAULT ''
     """,
+    # 5 – Punchout-Kataloge (OCI/cXML): Art und Shop-Einstellungen am Katalog, Artikelnummer an der Position
+    """
+    ALTER TABLE kataloge ADD COLUMN art TEXT NOT NULL DEFAULT 'produkte';
+    ALTER TABLE kataloge ADD COLUMN punchout TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE positionen ADD COLUMN artikelnummer TEXT NOT NULL DEFAULT '';
+    CREATE TABLE punchout_sitzungen (
+        token_hash     TEXT PRIMARY KEY,
+        benutzer_id    INTEGER NOT NULL REFERENCES benutzer(id) ON DELETE CASCADE,
+        katalog_id     INTEGER NOT NULL REFERENCES kataloge(id) ON DELETE CASCADE,
+        anforderung_id INTEGER REFERENCES anforderungen(id) ON DELETE CASCADE,
+        erstellt       TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+    """,
 ]
 
 STANDARD_EINSTELLUNGEN = {

@@ -338,3 +338,8 @@ dd.gut { color: var(--gruen); font-weight: 600; }
   .zeitleiste li { break-inside: avoid; }
 }
 .box > textarea { width: 100%; }
+
+/* ------------------------------------------------------------ Punchout */
+.punchout-start { text-align: center; padding: 20px 10px; border: 1px dashed var(--linie); border-radius: var(--radius); }
+.punchout-start p { color: var(--gedimmt); max-width: 520px; margin: 0 auto 14px; }
+.punchout-einstellungen { border-top: 1px solid var(--linie); margin-top: 6px; }

@@ -14,18 +14,63 @@ export async function zeigeKataloge(wurzel, [id]) {
       h("thead", h("tr", h("th", t("feld.name")), h("th", t("katalog.produkte")), h("th", t("katalog.nutzer")), h("th", t("katalog.email")))),
       h("tbody", liste.map((k) => h(`tr.klickbar${k.aktiv ? "" : ".inaktiv"}`, { onclick: () => (location.hash = `#/kataloge/${k.id}`) },
         h("td", k.name, k.aktiv ? null : h("span.marke-klein.grau", t("allgemein.inaktiv"))),
-        h("td", k.produkte), h("td", k.nutzer), h("td", k.email || h("span.gedimmt", "–")))))))));
+        h("td", k.art === "punchout" ? h("span.marke-klein", t("punchout.marke")) : k.produkte), h("td", k.nutzer),
+        h("td", k.email || h("span.gedimmt", "–")))))))));
 }
 
 function katalogDialog(k) {
+  const po = k?.punchout || {};
+  // Shop-Einstellungen nur zeigen, wenn „Punchout-Shop“ gewählt ist
+  const art = h("select", { name: "art" }, ["produkte", "punchout"].map((a) => h("option", { value: a, selected: (k?.art || "produkte") === a }, t(`punchout.art_${a}`))));
+  const protokoll = h("select", ["oci", "cxml"].map((x) => h("option", { value: x, selected: (po.protokoll || "oci") === x }, t(`punchout.protokoll_${x}`))));
+  const methode = h("select", ["post", "get"].map((x) => h("option", { value: x, selected: (po.methode || "post") === x }, x.toUpperCase())));
+  const ein = (name, wert, attr = {}) => h("input", { value: wert ?? "", ...attr, "data-feld": name });
+  const f = {
+    url: ein("url", po.url, { placeholder: "https://shop.lieferant.de/oci" }),
+    benutzer: ein("benutzer", po.benutzer, { autocomplete: "off" }),
+    passwort: ein("passwort", "", { type: "password", autocomplete: "new-password", placeholder: po.passwort_gesetzt ? t("email.passwort_gesetzt") : "" }),
+    parameter: h("textarea", { rows: 3, placeholder: "KUNDENNR=12345" }, po.parameter || ""),
+    from_identity: ein("from_identity", po.from_identity), to_identity: ein("to_identity", po.to_identity),
+    sender_identity: ein("sender_identity", po.sender_identity),
+    from_domain: ein("from_domain", po.from_domain || "NetworkID"), to_domain: ein("to_domain", po.to_domain || "NetworkID"),
+    sender_domain: ein("sender_domain", po.sender_domain || "NetworkID"),
+    shared_secret: ein("shared_secret", "", { type: "password", autocomplete: "new-password", placeholder: po.secret_gesetzt ? t("email.passwort_gesetzt") : "" }),
+  };
+  const zeile = (label, el, hilfe) => h("label.feld", h("span", label), el, hilfe ? h("small", hilfe) : null);
+  const ociTeil = h("div", zeile(t("punchout.benutzer"), f.benutzer), zeile(t("punchout.passwort"), f.passwort),
+    zeile(t("punchout.methode"), methode, t("punchout.methode_hilfe")), zeile(t("punchout.parameter"), f.parameter, t("punchout.parameter_hilfe")));
+  const cxmlTeil = h("div", h("p.hinweis", t("punchout.cxml_hilfe")),
+    h("div.raster", zeile("From Identity", f.from_identity), zeile("From Domain", f.from_domain),
+      zeile("To Identity", f.to_identity), zeile("To Domain", f.to_domain),
+      zeile("Sender Identity", f.sender_identity, t("punchout.sender_hilfe")), zeile("Sender Domain", f.sender_domain)),
+    zeile("Shared Secret", f.shared_secret));
+  const shopBox = h("div.punchout-einstellungen", h("h3.dialog-abschnitt", t("punchout.einstellungen")), h("p.hinweis", t("punchout.einstellungen_hilfe")),
+    zeile(t("punchout.protokoll"), protokoll), zeile(t("punchout.url"), f.url, t("punchout.url_hilfe")), ociTeil, cxmlTeil);
+  const umschalten = () => {
+    shopBox.hidden = art.value !== "punchout";
+    ociTeil.hidden = protokoll.value !== "oci";
+    cxmlTeil.hidden = protokoll.value !== "cxml";
+  };
+  art.addEventListener("change", umschalten);
+  protokoll.addEventListener("change", umschalten);
+  umschalten();
   return formularDialog({
     titel: k ? t("katalog.bearbeiten") : t("katalog.neu"),
+    gross: true,
     felder: [
       { name: "name", label: t("feld.name"), wert: k?.name, pflicht: true, attr: { maxLength: 100 } },
       { name: "beschreibung", label: t("katalog.beschreibung"), typ: "textfeld", wert: k?.beschreibung, hilfe: t("katalog.beschreibung_hilfe") },
       { name: "email", label: t("katalog.email"), wert: k?.email, hilfe: t("katalog.email_hilfe") },
       { name: "sachkonto", label: t("katalog.sachkonto"), wert: k?.sachkonto, hilfe: t("katalog.sachkonto_hilfe"), attr: { maxLength: 60 } },
       { name: "aktiv", label: t("katalog.aktiv"), typ: "haken", wert: k ? !!k.aktiv : true },
+      { typ: "element", name: "art", label: t("punchout.art"), element: art, lesen: () => art.value, hilfe: t("punchout.art_hilfe") },
+      { typ: "element", name: "punchout", element: shopBox, lesen: () => (art.value !== "punchout" ? null : {
+        protokoll: protokoll.value, methode: methode.value, url: f.url.value.trim(), benutzer: f.benutzer.value.trim(),
+        passwort: f.passwort.value ? f.passwort.value : null, parameter: f.parameter.value,
+        from_identity: f.from_identity.value.trim(), from_domain: f.from_domain.value.trim(), to_identity: f.to_identity.value.trim(),
+        to_domain: f.to_domain.value.trim(), sender_identity: f.sender_identity.value.trim(), sender_domain: f.sender_domain.value.trim(),
+        shared_secret: f.shared_secret.value ? f.shared_secret.value : null,
+      }) },
     ],
     speichern: (w) => (k ? api(`kataloge/${k.id}`, { methode: "PUT", daten: w }).then(() => ({ id: k.id })) : api("kataloge", { methode: "POST", daten: w })),
   });
@@ -54,7 +99,9 @@ async function zeigeKatalog(wurzel, id) {
   const admin = darf("verwalten");
   const neu = () => zeigeKatalog(wurzel, id);
 
-  const produkte = h("div.box",
+  const produkte = k.art === "punchout" ? h("div.box", h("h2", t("punchout.marke")),
+    h("p", t("punchout.katalog_text", { protokoll: (k.punchout?.protokoll || "oci").toUpperCase() })),
+    k.punchout?.url ? h("p.hinweis", `${t("punchout.url")}: ${k.punchout.url}`) : null) : h("div.box",
     h("div.box-kopf", h("h2", t("katalog.produkte")),
       k.darf_pflegen ? h("button.knopf", { onclick: () => produktDialog(id, null).then((r) => r && neu()) }, t("produkt.neu")) : null),
     !k.produkte.length ? h("p.leer", t("katalog.keine_produkte")) : h("div.tabelle-rahmen", h("table.tabelle",

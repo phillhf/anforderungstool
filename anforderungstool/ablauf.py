@@ -145,7 +145,7 @@ def ausfuehrende(db, katalog_id: int) -> list[dict]:
 
 # --------------------------------------------------------------------------- Lesen
 def laden(db, anforderung_id: int) -> dict:
-    a = db.eins("""SELECT a.*, k.name AS katalog, k.sachkonto, ks.nummer AS kostenstelle_nummer, ks.bezeichnung AS kostenstelle_bezeichnung,
+    a = db.eins("""SELECT a.*, k.name AS katalog, k.sachkonto, k.art AS katalog_art, ks.nummer AS kostenstelle_nummer, ks.bezeichnung AS kostenstelle_bezeichnung,
                           s.anzeigename AS antragsteller, g.anzeigename AS bearbeiter
                      FROM anforderungen a
                      JOIN kataloge k ON k.id = a.katalog_id
@@ -155,7 +155,7 @@ def laden(db, anforderung_id: int) -> dict:
                     WHERE a.id = ?""", (anforderung_id,))
     if a is None:
         raise AblaufFehler(404, "nicht_gefunden")
-    a["positionen"] = db.alle("SELECT id, produkt_id, name, einheit, preis, menge FROM positionen WHERE anforderung_id = ? ORDER BY id",
+    a["positionen"] = db.alle("SELECT id, produkt_id, name, einheit, preis, menge, artikelnummer FROM positionen WHERE anforderung_id = ? ORDER BY id",
                               (anforderung_id,))
     a["verlauf"] = db.alle("""SELECT v.id, v.zeit, v.aktion, v.notiz, v.summe,
                                      b.anzeigename AS benutzer, n.anzeigename AS im_namen_von, w.anzeigename AS weiter_an
@@ -213,13 +213,22 @@ def speichern(db, ich: dict, daten: dict, anforderung_id: int | None = None) -> 
     if ks is not None and not db.eins("SELECT 1 FROM kostenstellen WHERE id = ? AND aktiv = 1", (ks,)):
         raise AblaufFehler(400, "kostenstelle_unbekannt")
     positionen = []
-    for p in daten.get("positionen", []):
-        if p["menge"] <= 0:
-            continue
-        produkt = db.eins("SELECT * FROM produkte WHERE id = ? AND katalog_id = ?", (p["produkt_id"], katalog_id))
-        if produkt is None or not produkt["aktiv"]:
-            raise AblaufFehler(400, "produkt_nicht_verfuegbar", produkt_id=p["produkt_id"])
-        positionen.append((produkt, p["menge"]))
+    if ist_punchout(db, katalog_id):
+        # Punchout: Artikel und Preise kommen nur aus dem Shop. Hier lassen sich Mengen ändern und Artikel entfernen.
+        bisher = {r["id"]: r for r in db.alle("SELECT * FROM positionen WHERE anforderung_id = ?", (anforderung_id or 0,))}
+        for p in daten.get("positionen", []):
+            alt = bisher.get(p.get("position_id"))
+            if alt is not None and p["menge"] > 0 and alt["produkt_id"] is None:
+                positionen.append(({"id": None, "name": alt["name"], "einheit": alt["einheit"], "preis": alt["preis"],
+                                    "artikelnummer": alt["artikelnummer"]}, p["menge"]))
+    else:
+        for p in daten.get("positionen", []):
+            if p["menge"] <= 0 or p.get("produkt_id") is None:
+                continue
+            produkt = db.eins("SELECT * FROM produkte WHERE id = ? AND katalog_id = ?", (p["produkt_id"], katalog_id))
+            if produkt is None or not produkt["aktiv"]:
+                raise AblaufFehler(400, "produkt_nicht_verfuegbar", produkt_id=p["produkt_id"])
+            positionen.append(({**produkt, "artikelnummer": ""}, p["menge"]))
     summe = round(sum(pr["preis"] * m for pr, m in positionen), 2)
     felder = (katalog_id, ks, daten.get("anlass", ""), daten.get("datum"), daten.get("uhrzeit", ""),
               daten.get("ort", ""), daten.get("bemerkung", ""), summe)
@@ -238,9 +247,15 @@ def speichern(db, ich: dict, daten: dict, anforderung_id: int | None = None) -> 
                              ort = ?, bemerkung = ?, summe = ? WHERE id = ?""", (*felder, anforderung_id))
             db.ausfuehren("DELETE FROM positionen WHERE anforderung_id = ?", (anforderung_id,))
         for produkt, menge in positionen:
-            db.ausfuehren("INSERT INTO positionen (anforderung_id, produkt_id, name, einheit, preis, menge) VALUES (?, ?, ?, ?, ?, ?)",
-                          (anforderung_id, produkt["id"], produkt["name"], produkt["einheit"], produkt["preis"], menge))
+            db.ausfuehren("""INSERT INTO positionen (anforderung_id, produkt_id, name, einheit, preis, menge, artikelnummer)
+                             VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                          (anforderung_id, produkt["id"], produkt["name"], produkt["einheit"], produkt["preis"], menge, produkt["artikelnummer"]))
     return anforderung_id
+
+
+def ist_punchout(db, katalog_id: int) -> bool:
+    k = db.eins("SELECT art FROM kataloge WHERE id = ?", (katalog_id,))
+    return bool(k) and k["art"] == "punchout"
 
 
 def loeschen(db, ich: dict, anforderung_id: int) -> None:
@@ -278,7 +293,11 @@ def uebermitteln(db, ich: dict, anforderung_id: int, notiz: str = "") -> dict:
         positionen = db.alle("SELECT * FROM positionen WHERE anforderung_id = ?", (anforderung_id,))
         if not positionen:
             raise AblaufFehler(400, "keine_positionen")
+        punchout = ist_punchout(db, a["katalog_id"])
         for p in positionen:
+            if punchout:  # Preise aus dem Shop bleiben, wie sie übernommen wurden
+                summe += p["preis"] * p["menge"]
+                continue
             produkt = db.eins("SELECT * FROM produkte WHERE id = ? AND katalog_id = ?", (p["produkt_id"], a["katalog_id"]))
             if produkt is None or not produkt["aktiv"]:
                 raise AblaufFehler(400, "produkt_nicht_verfuegbar", produkt_id=p["produkt_id"], name=p["name"])
@@ -323,6 +342,16 @@ def kopieren(db, ich: dict, anforderung_id: int) -> int:
     if a["katalog_id"] not in kataloge_fuer(db, ich["id"], "nutzer"):
         raise AblaufFehler(403, "katalog_nicht_erlaubt")
     aktive = {r["id"] for r in db.alle("SELECT id FROM produkte WHERE katalog_id = ? AND aktiv = 1", (a["katalog_id"],))}
+    if ist_punchout(db, a["katalog_id"]):
+        # Warenkorb aus dem Shop mitnehmen (mit den damaligen Preisen); neu einkaufen geht im Entwurf
+        neu = speichern(db, ich, {"katalog_id": a["katalog_id"], "kostenstelle_id": a["kostenstelle_id"], "anlass": a["anlass"], "datum": None,
+                                  "uhrzeit": a["uhrzeit"], "ort": a["ort"], "bemerkung": a["bemerkung"], "positionen": []})
+        with db.transaktion():
+            for p in a["positionen"]:
+                db.ausfuehren("""INSERT INTO positionen (anforderung_id, produkt_id, name, einheit, preis, menge, artikelnummer)
+                                 VALUES (?, NULL, ?, ?, ?, ?, ?)""", (neu, p["name"], p["einheit"], p["preis"], p["menge"], p["artikelnummer"]))
+            db.ausfuehren("UPDATE anforderungen SET summe = ? WHERE id = ?", (a["summe"], neu))
+        return neu
     return speichern(db, ich, {
         "katalog_id": a["katalog_id"], "kostenstelle_id": a["kostenstelle_id"], "anlass": a["anlass"], "datum": None,
         "uhrzeit": a["uhrzeit"], "ort": a["ort"], "bemerkung": a["bemerkung"],
@@ -626,7 +655,8 @@ def _zusammenfassung(a: dict) -> str:
     ]
     for p in a["positionen"]:
         menge = f"{p['menge']:g}".replace(".", ",")
-        zeilen.append(f"  {menge} {p['einheit']} {p['name']} à {betrag(p['preis'])} = {betrag(p['preis'] * p['menge'])}")
+        nr = f" (Art.-Nr. {p['artikelnummer']})" if p.get("artikelnummer") else ""
+        zeilen.append(f"  {menge} {p['einheit']} {p['name']}{nr} à {betrag(p['preis'])} = {betrag(p['preis'] * p['menge'])}")
     zeilen.append(f"Summe: {betrag(a['summe'])}")
     if a["bemerkung"]:
         zeilen += ["", f"Bemerkung: {a['bemerkung']}"]
