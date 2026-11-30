@@ -425,3 +425,26 @@ dd.gut { color: var(--gruen); font-weight: 600; }
   .tabelle.auswahl tr > :nth-child(5) { grid-column: 1; grid-row: 3; text-align: left; }
   .tabelle.auswahl tr > :nth-child(5) .knopf-flach { padding: 2px 8px; min-height: 0; }
 }
+
+/* ------------------------------------------------------------ 0.7.0: Rückfragen, Notizen, Änderungen */
+.aenderungen { margin: 6px 0 0; background: #fff8e6; border: 1px solid #f5d48a; border-radius: 6px; padding: 6px 10px; }
+.aenderungen small { color: #8a5a00; font-weight: 600; }
+.aenderungen ul { margin: 2px 0 0; padding-left: 18px; font-size: 0.9rem; }
+.aufgabe-text .notiz.antwort { background: var(--blau-hell); }
+.rueckfrage-box .feld { margin: 10px 0 0; }
+.rueckfrage-box textarea { width: 100%; background: #fff; }
+.rueckfrage-box .hinweis { margin: 8px 0 0; color: #5c3d00; }
+.aktionsleiste.frage { background: #fff8e6; border: 1px solid #f5d48a; }
+.aktionsleiste .frage-text { flex: 1 1 100%; }
+.aktionsleiste .frage-text .notiz { margin: 6px 0 10px; background: #fff; border-radius: 6px; padding: 6px 10px; white-space: pre-wrap; }
+.aktionsleiste .frage-text textarea { width: 100%; }
+.neu-knoepfe { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 460px; }
+.neu-knoepfe small { text-align: right; }
+.box > textarea, .notiz-feld { width: 100%; }
+@media (max-width: 700px) {
+  .neu-knoepfe { align-items: stretch; max-width: none; }
+  .neu-knoepfe small { text-align: left; }
+}
+/* Änderungsliste im Verlauf: keine Punkte der Zeitleiste */
+.zeitleiste .aenderungen li { padding: 0; margin: 0; border: 0; list-style: disc; }
+.zeitleiste .aenderungen li::before { display: none; }

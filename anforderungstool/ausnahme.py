@@ -13,12 +13,13 @@ Regeln (siehe KONZEPT.md, Teil 2):
 
 from __future__ import annotations
 
+import json
 import re
 import uuid
 from datetime import date
 from pathlib import Path
 
-from . import mail
+from . import aenderungen, mail
 from .ablauf import AblaufFehler, benutzer, betrag, vertreter_von, vertretene, werktage_zwischen
 
 STATUS = ("entwurf", "pruefung", "rueckfrage", "freigegeben", "bestellt", "geliefert", "erledigt", "abgelehnt")
@@ -107,7 +108,7 @@ def laden(db, aid: int) -> dict:
     for x in a["angebote"]:
         x["gewaehlt"] = bool(x["gewaehlt"])
     a["stationen"] = stationen(db, aid)
-    a["verlauf"] = db.alle("""SELECT v.id, v.zeit, v.aktion, v.notiz, v.station, v.weiter_an,
+    a["verlauf"] = db.alle("""SELECT v.id, v.zeit, v.aktion, v.notiz, v.station, v.weiter_an, v.aenderungen,
                                      b.anzeigename AS benutzer, n.anzeigename AS im_namen_von
                                 FROM ausnahme_verlauf v
                                 LEFT JOIN benutzer b ON b.id = v.benutzer_id
@@ -244,9 +245,43 @@ def loeschen(db, pfade, ich: dict, aid: int) -> None:
 
 
 def _verlauf(db, aid: int, benutzer_id: int | None, aktion: str, notiz: str = "", im_namen_von: int | None = None,
-             station: str = "", weiter_an: str = "") -> None:
-    db.ausfuehren("""INSERT INTO ausnahme_verlauf (ausnahme_id, benutzer_id, im_namen_von, aktion, notiz, station, weiter_an)
-                     VALUES (?, ?, ?, ?, ?, ?, ?)""", (aid, benutzer_id, im_namen_von, aktion, notiz, station, weiter_an))
+             station: str = "", weiter_an: str = "", aenderungen: str = "") -> None:
+    db.ausfuehren("""INSERT INTO ausnahme_verlauf (ausnahme_id, benutzer_id, im_namen_von, aktion, notiz, station, weiter_an, aenderungen)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)""", (aid, benutzer_id, im_namen_von, aktion, notiz, station, weiter_an, aenderungen))
+
+
+_FELDNAMEN = {"titel": "Was wird gebraucht", "beschreibung": "Beschreibung", "bereich": "Bereich", "kostenstelle": "Kostenstelle",
+              "wunschtermin": "Gewünscht bis", "menge": "Menge", "einzelpreis": "Preis je Stück", "laufende_kosten": "Laufende Kosten",
+              "lieferant": "Lieferant", "sachkonto": "Sachkonto", "begruendung": "Begründung", "wirtschaftlichkeit": "Wirtschaftlichkeit",
+              "angebot_verzicht": "Begründung für weniger Angebote"}
+
+
+def _stand(db, aid: int) -> dict:
+    """Was die prüfenden Stellen gesehen haben – zum Vergleich nach einer Rückfrage."""
+    a = laden(db, aid)
+    ks = f"{a['kostenstelle_nummer'] or ''} {a['kostenstelle_bezeichnung'] or ''}".strip()
+    felder = {k: a[k] or "" for k in ("titel", "beschreibung", "bereich", "lieferant", "sachkonto", "begruendung", "wirtschaftlichkeit",
+                                      "angebot_verzicht")}
+    felder.update(kostenstelle=ks, wunschtermin=aenderungen.datum(a["wunschtermin"]), menge=aenderungen.zahl(a["menge"]),
+                  einzelpreis=aenderungen.geld(a["einzelpreis"]), laufende_kosten=aenderungen.geld(a["laufende_kosten"]))
+    namen = {f["id"]: f["name"] for f in fachstellen(db)}
+    return {
+        "felder": felder,
+        "fachstellen": [namen.get(f, "?") for f in a["auswahl"]],
+        "angebote": [f"{x['lieferant']} {aenderungen.geld(x['betrag'])}" for x in a["angebote"]],
+        "anhaenge": [x["name"] for x in a["anhaenge"]],
+    }
+
+
+def _unterschiede(db, aid: int, stand_text: str | None) -> str:
+    if not stand_text:
+        return ""
+    alt, neu = json.loads(stand_text), _stand(db, aid)
+    zeilen = aenderungen.felder(alt["felder"], neu["felder"], _FELDNAMEN)
+    zeilen += aenderungen.liste(alt["fachstellen"], neu["fachstellen"], "Fachstellen")
+    zeilen += aenderungen.liste(alt["angebote"], neu["angebote"], "Angebote")
+    zeilen += aenderungen.liste(alt["anhaenge"], neu["anhaenge"], "Anhänge")
+    return "\n".join(zeilen)
 
 
 def _neu_nummerieren(db, ids: list[int]) -> None:
@@ -288,6 +323,10 @@ def uebermitteln(db, ich: dict, aid: int, notiz: str = "") -> dict:
         raise AblaufFehler(404, "nicht_gefunden")
     if a["status"] not in BEARBEITBAR:
         raise AblaufFehler(409, "nicht_bearbeitbar")
+    notiz = (notiz or "").strip()
+    if a["status"] == "rueckfrage" and not notiz:
+        raise AblaufFehler(400, "antwort_fehlt")
+    geaendert = _unterschiede(db, aid, a["stand_rueckfrage"]) if a["status"] == "rueckfrage" else ""
     fehlt = [f for f in ("titel", "begruendung") if not (a[f] or "").strip()]
     if a["kostenstelle_id"] is None:
         fehlt.append("kostenstelle")
@@ -326,9 +365,10 @@ def uebermitteln(db, ich: dict, aid: int, notiz: str = "") -> dict:
             if aktuelle_station(db, aid) is None:
                 raise AblaufFehler(409, "kein_weg")
             aktion = "erneut_uebermittelt"
-        db.ausfuehren("UPDATE ausnahmen SET status = 'pruefung', uebermittelt = COALESCE(uebermittelt, datetime('now')) WHERE id = ?", (aid,))
+        db.ausfuehren("""UPDATE ausnahmen SET status = 'pruefung', stand_rueckfrage = NULL,
+                         uebermittelt = COALESCE(uebermittelt, datetime('now')) WHERE id = ?""", (aid,))
         st = aktuelle_station(db, aid)
-        _verlauf(db, aid, ich["id"], aktion, (notiz or "").strip(), weiter_an=st["name"])
+        _verlauf(db, aid, ich["id"], aktion, notiz, weiter_an=st["name"], aenderungen=geaendert)
     _benachrichtigen_station(db, aid)
     return laden(db, aid)
 
@@ -359,7 +399,8 @@ def entscheiden(db, ich: dict, aid: int, aktion: str, notiz: str = "") -> dict:
             if naechste is None:
                 _verlauf(db, aid, None, "endgueltig_freigegeben")
         elif aktion == "rueckfrage":
-            db.ausfuehren("UPDATE ausnahmen SET status = 'rueckfrage' WHERE id = ?", (aid,))
+            db.ausfuehren("UPDATE ausnahmen SET status = 'rueckfrage', stand_rueckfrage = ? WHERE id = ?",
+                          (json.dumps(_stand(db, aid), ensure_ascii=False), aid))
             _verlauf(db, aid, ich["id"], "rueckfrage", notiz, im_namen, st["name"])
         elif aktion == "ablehnen":
             db.ausfuehren("UPDATE ausnahmen SET status = 'abgelehnt', abgeschlossen = datetime('now') WHERE id = ?", (aid,))
@@ -562,10 +603,12 @@ def aufgaben(db, ich: dict) -> dict:
           LEFT JOIN benutzer n ON n.id = v.im_namen_von
          WHERE a.status = 'rueckfrage' AND a.antragsteller_id = ? ORDER BY v.zeit""", (ich["id"],))
     eigene = liste(db, ich, "meine")
+    ausf = liste(db, ich, "ausfuehren")
     return {
         "rueckfragen": rueckfragen,
         "pruefen": liste(db, ich, "pruefen"),
-        "bestellen": [z for z in liste(db, ich, "ausfuehren") if z["status"] == "freigegeben"],
+        "bestellen": [z for z in ausf if z["status"] == "freigegeben"],
+        "unterwegs": [z for z in ausf if z["status"] == "bestellt"],  # bestellt, Lieferung steht noch aus
         "entwuerfe": [z for z in eigene if z["status"] == "entwurf"],
         "laufend": [z for z in eigene if z["status"] in ("pruefung", "freigegeben", "bestellt", "geliefert")],
     }

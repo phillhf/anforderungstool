@@ -14,12 +14,14 @@ Grenze NULL = unbegrenzt.
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timedelta
 
-from . import mail
+from . import aenderungen, mail
 
 STATUS = ("entwurf", "genehmigung", "rueckfrage", "genehmigt", "erledigt", "abgelehnt")
 BEARBEITBAR = ("entwurf", "rueckfrage")
+ZURUECKHOLBAR = ("genehmigung", "rueckfrage", "genehmigt")  # die Antragstellerin holt die Anforderung als Entwurf zurück
 
 
 class AblaufFehler(Exception):
@@ -143,6 +145,25 @@ def ausfuehrende(db, katalog_id: int) -> list[dict]:
                        WHERE z.katalog_id = ? AND z.rolle = 'ausfuehrender' AND b.aktiv = 1""", (katalog_id,))
 
 
+def kataloge_ohne_ausfuehrende(db) -> list[int]:
+    return [r["id"] for r in db.alle("""SELECT k.id FROM kataloge k WHERE NOT EXISTS (
+                                          SELECT 1 FROM katalog_zuordnung z JOIN benutzer b ON b.id = z.benutzer_id
+                                           WHERE z.katalog_id = k.id AND z.rolle = 'ausfuehrender' AND b.aktiv = 1)""")]
+
+
+def kataloge_zum_ausfuehren(db, ich: dict) -> list[int]:
+    """Kataloge, deren genehmigte Anforderungen ich als erledigt melden darf.
+    Hat ein Katalog niemanden für die Ausführung, übernimmt das die Verwaltung – sonst bliebe die Anforderung für immer offen."""
+    kat = kataloge_fuer(db, ich["id"], "ausfuehrender")
+    if "verwalten" in ich["rechte"]:
+        kat = sorted(set(kat) | set(kataloge_ohne_ausfuehrende(db)))
+    return kat
+
+
+def darf_ausfuehren(db, a: dict, ich: dict) -> bool:
+    return a["katalog_id"] in kataloge_zum_ausfuehren(db, ich)
+
+
 # --------------------------------------------------------------------------- Lesen
 def laden(db, anforderung_id: int) -> dict:
     a = db.eins("""SELECT a.*, k.name AS katalog, k.sachkonto, k.art AS katalog_art, ks.nummer AS kostenstelle_nummer, ks.bezeichnung AS kostenstelle_bezeichnung,
@@ -157,7 +178,9 @@ def laden(db, anforderung_id: int) -> dict:
         raise AblaufFehler(404, "nicht_gefunden")
     a["positionen"] = db.alle("SELECT id, produkt_id, name, einheit, preis, menge, artikelnummer FROM positionen WHERE anforderung_id = ? ORDER BY id",
                               (anforderung_id,))
-    a["verlauf"] = db.alle("""SELECT v.id, v.zeit, v.aktion, v.notiz, v.summe,
+    a["ohne_ausfuehrende"] = not ausfuehrende(db, a["katalog_id"])
+    a["frage_von_name"] = (benutzer(db, a["frage_von"]) or {}).get("anzeigename") if a["frage_von"] else None
+    a["verlauf"] = db.alle("""SELECT v.id, v.zeit, v.aktion, v.notiz, v.summe, v.aenderungen,
                                      b.anzeigename AS benutzer, n.anzeigename AS im_namen_von, w.anzeigename AS weiter_an
                                 FROM verlauf v
                                 LEFT JOIN benutzer b ON b.id = v.benutzer_id
@@ -174,9 +197,19 @@ def darf_sehen(db, a: dict, ich: dict) -> bool:
         return True
     if db.eins("SELECT 1 FROM verlauf WHERE anforderung_id = ? AND (benutzer_id = ? OR im_namen_von = ?)", (a["id"], ich["id"], ich["id"])):
         return True
-    if a["status"] in ("genehmigt", "erledigt") and a["katalog_id"] in kataloge_fuer(db, ich["id"], "ausfuehrender"):
+    if a["status"] in ("genehmigt", "erledigt") and darf_ausfuehren(db, a, ich):
         return True
     return False
+
+
+def budget_sichtbar(db, a: dict, ich: dict) -> bool:
+    """Das Budget der Kostenstelle sehen Antragsteller, Genehmiger und Verwaltung – nicht die Ausführenden (z. B. die Küche)."""
+    if a["antragsteller_id"] == ich["id"] or {"verwalten", "statistik"} & set(ich["rechte"]):
+        return True
+    if entscheider(db, a, ich) is not None:
+        return True
+    return bool(db.eins("""SELECT 1 FROM verlauf WHERE anforderung_id = ? AND (benutzer_id = ? OR im_namen_von = ?)
+                            AND aktion IN ('genehmigt', 'befuerwortet', 'abgelehnt', 'rueckfrage')""", (a["id"], ich["id"], ich["id"])))
 
 
 def moegliche_aktionen(db, a: dict, ich: dict) -> list[str]:
@@ -185,10 +218,14 @@ def moegliche_aktionen(db, a: dict, ich: dict) -> list[str]:
         aktionen += ["bearbeiten", "uebermitteln"]
         if a["status"] == "entwurf":
             aktionen.append("loeschen")
+    if a["antragsteller_id"] == ich["id"] and a["status"] in ZURUECKHOLBAR:
+        aktionen.append("zurueckholen")
     if a["status"] == "genehmigung" and entscheider(db, a, ich) is not None:
         aktionen += ["genehmigen", "ablehnen", "rueckfrage"]
-    if a["status"] == "genehmigt" and a["katalog_id"] in kataloge_fuer(db, ich["id"], "ausfuehrender"):
-        aktionen.append("erledigen")
+    if a["status"] == "genehmigt" and darf_ausfuehren(db, a, ich):
+        aktionen += ["erledigen", "frage"]
+    if a["status"] != "entwurf":
+        aktionen.append("notiz")
     return aktionen
 
 
@@ -268,14 +305,33 @@ def loeschen(db, ich: dict, anforderung_id: int) -> None:
 
 
 def _verlauf(db, anforderung_id: int, benutzer_id: int | None, aktion: str, notiz: str = "",
-             im_namen_von: int | None = None, weiter_an: int | None = None, summe: float | None = None) -> None:
-    db.ausfuehren("""INSERT INTO verlauf (anforderung_id, benutzer_id, im_namen_von, aktion, notiz, weiter_an, summe)
-                     VALUES (?, ?, ?, ?, ?, ?, ?)""", (anforderung_id, benutzer_id, im_namen_von, aktion, notiz, weiter_an, summe))
+             im_namen_von: int | None = None, weiter_an: int | None = None, summe: float | None = None, aenderungen: str = "") -> None:
+    db.ausfuehren("""INSERT INTO verlauf (anforderung_id, benutzer_id, im_namen_von, aktion, notiz, weiter_an, summe, aenderungen)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                  (anforderung_id, benutzer_id, im_namen_von, aktion, notiz, weiter_an, summe, aenderungen))
+
+
+def _stand(db, anforderung_id: int) -> dict:
+    """Was die Genehmiger gesehen haben – zum Vergleich, wenn die Anforderung nach einer Rückfrage zurückkommt."""
+    a = laden(db, anforderung_id)
+    ks = f"{a['kostenstelle_nummer'] or ''} {a['kostenstelle_bezeichnung'] or ''}".strip()
+    return {
+        "felder": {"katalog": a["katalog"], "kostenstelle": ks, "anlass": a["anlass"] or "", "datum": aenderungen.datum(a["datum"]),
+                   "uhrzeit": a["uhrzeit"] or "", "ort": a["ort"] or "", "bemerkung": a["bemerkung"] or ""},
+        "mengen": {p["name"]: [p["menge"], p["einheit"]] for p in a["positionen"]},
+    }
+
+
+_FELDNAMEN = {"katalog": "Katalog", "kostenstelle": "Kostenstelle", "anlass": "Anlass", "datum": "Termin", "uhrzeit": "Uhrzeit",
+              "ort": "Ort", "bemerkung": "Bemerkung"}
 
 
 def uebermitteln(db, ich: dict, anforderung_id: int, notiz: str = "") -> dict:
     """Übermittelt einen Entwurf oder eine Anforderung nach Rückfrage. Die Kette beginnt von vorn."""
     a = db.eins("SELECT * FROM anforderungen WHERE id = ?", (anforderung_id,))
+    notiz = (notiz or "").strip()
+    if a is not None and a["status"] == "rueckfrage" and not notiz:
+        raise AblaufFehler(400, "antwort_fehlt")
     if a is None or a["antragsteller_id"] != ich["id"]:
         raise AblaufFehler(404, "nicht_gefunden")
     if a["status"] not in BEARBEITBAR:
@@ -307,11 +363,17 @@ def uebermitteln(db, ich: dict, anforderung_id: int, notiz: str = "") -> dict:
         summe = round(summe, 2)
         antragsteller = benutzer(db, ich["id"])
         erneut = a["status"] == "rueckfrage"
+        geaendert = ""
+        if erneut and a["stand_rueckfrage"]:
+            alt = json.loads(a["stand_rueckfrage"])
+            neu = _stand(db, anforderung_id)
+            geaendert = "\n".join(aenderungen.felder(alt["felder"], neu["felder"], _FELDNAMEN)
+                                  + aenderungen.mengen(alt["mengen"], neu["mengen"]))
         if grenze_deckt(antragsteller["grenze"], summe):
             _budget_pruefen(db, a, summe)
             db.ausfuehren("""UPDATE anforderungen SET summe = ?, status = 'genehmigt', bearbeiter_id = NULL,
                              uebermittelt = datetime('now') WHERE id = ?""", (summe, anforderung_id))
-            _verlauf(db, anforderung_id, ich["id"], "erneut_uebermittelt" if erneut else "uebermittelt", notiz, summe=summe)
+            _verlauf(db, anforderung_id, ich["id"], "erneut_uebermittelt" if erneut else "uebermittelt", notiz, summe=summe, aenderungen=geaendert)
             _verlauf(db, anforderung_id, ich["id"], "selbst_genehmigt")
             naechster = None
         else:
@@ -319,7 +381,8 @@ def uebermitteln(db, ich: dict, anforderung_id: int, notiz: str = "") -> dict:
             db.ausfuehren("""UPDATE anforderungen SET summe = ?, status = 'genehmigung', bearbeiter_id = ?,
                              uebermittelt = datetime('now') WHERE id = ?""", (summe, naechster["id"], anforderung_id))
             _verlauf(db, anforderung_id, ich["id"], "erneut_uebermittelt" if erneut else "uebermittelt", notiz,
-                     weiter_an=naechster["id"], summe=summe)
+                     weiter_an=naechster["id"], summe=summe, aenderungen=geaendert)
+        db.ausfuehren("UPDATE anforderungen SET stand_rueckfrage = NULL WHERE id = ?", (anforderung_id,))
     if naechster is None:
         _benachrichtigen_genehmigt(db, anforderung_id)
     else:
@@ -388,7 +451,8 @@ def entscheiden(db, ich: dict, anforderung_id: int, aktion: str, notiz: str = ""
                           (anforderung_id,))
             _verlauf(db, anforderung_id, ich["id"], "abgelehnt", notiz, im_namen_von=im_namen)
         elif aktion == "rueckfrage":
-            db.ausfuehren("UPDATE anforderungen SET status = 'rueckfrage', bearbeiter_id = NULL WHERE id = ?", (anforderung_id,))
+            db.ausfuehren("UPDATE anforderungen SET status = 'rueckfrage', bearbeiter_id = NULL, stand_rueckfrage = ? WHERE id = ?",
+                          (json.dumps(_stand(db, anforderung_id), ensure_ascii=False), anforderung_id))
             _verlauf(db, anforderung_id, ich["id"], "rueckfrage", notiz, im_namen_von=im_namen)
         elif aktion == "genehmigen":
             if grenze_deckt(zustaendig["grenze"], a["summe"]):
@@ -415,14 +479,72 @@ def erledigen(db, ich: dict, anforderung_id: int, notiz: str = "") -> dict:
     a = db.eins("SELECT * FROM anforderungen WHERE id = ?", (anforderung_id,))
     if a is None:
         raise AblaufFehler(404, "nicht_gefunden")
-    if a["katalog_id"] not in kataloge_fuer(db, ich["id"], "ausfuehrender"):
+    if not darf_ausfuehren(db, a, ich):
         raise AblaufFehler(403, "nicht_zustaendig")
     if a["status"] != "genehmigt":
         raise AblaufFehler(409, "nicht_genehmigt")
     with db.transaktion():
-        db.ausfuehren("UPDATE anforderungen SET status = 'erledigt', abgeschlossen = datetime('now') WHERE id = ?", (anforderung_id,))
+        db.ausfuehren("UPDATE anforderungen SET status = 'erledigt', frage_von = NULL, abgeschlossen = datetime('now') WHERE id = ?",
+                      (anforderung_id,))
         _verlauf(db, anforderung_id, ich["id"], "erledigt", (notiz or "").strip())
     _benachrichtigen_antragsteller(db, anforderung_id, "erledigt", notiz)
+    return laden(db, anforderung_id)
+
+
+def notiz_hinzufuegen(db, ich: dict, anforderung_id: int, notiz: str, frage: bool = False) -> dict:
+    """Notiz für alle Beteiligten. Die Ausführenden können damit auch eine Frage an die Antragstellerin stellen
+    (die Anforderung bleibt genehmigt); deren nächste Notiz ist dann die Antwort."""
+    a = laden(db, anforderung_id)
+    if not darf_sehen(db, a, ich):
+        raise AblaufFehler(404, "nicht_gefunden")
+    if a["status"] == "entwurf":
+        raise AblaufFehler(409, "nicht_bearbeitbar")
+    notiz = (notiz or "").strip()
+    if not notiz:
+        raise AblaufFehler(400, "notiz_fehlt")
+    if frage:
+        if a["status"] != "genehmigt" or not darf_ausfuehren(db, a, ich):
+            raise AblaufFehler(403, "nicht_zustaendig")
+        aktion = "frage"
+    elif a["frage_von"] and a["antragsteller_id"] == ich["id"]:
+        aktion = "antwort"
+    else:
+        aktion = "notiz"
+    with db.transaktion():
+        _verlauf(db, anforderung_id, ich["id"], aktion, notiz)
+        if aktion == "frage":
+            db.ausfuehren("UPDATE anforderungen SET frage_von = ? WHERE id = ?", (ich["id"], anforderung_id))
+        elif aktion == "antwort":
+            db.ausfuehren("UPDATE anforderungen SET frage_von = NULL WHERE id = ?", (anforderung_id,))
+    _benachrichtigen_beteiligte(db, anforderung_id, ich, aktion, notiz)
+    return laden(db, anforderung_id)
+
+
+def zurueckholen(db, ich: dict, anforderung_id: int, notiz: str = "") -> dict:
+    """Die Antragstellerin holt ihre Anforderung als Entwurf zurück – zum Ändern oder Löschen.
+    Danach muss sie neu übermittelt und neu genehmigt werden."""
+    a = laden(db, anforderung_id)
+    if a["antragsteller_id"] != ich["id"]:
+        raise AblaufFehler(404, "nicht_gefunden")
+    if a["status"] not in ZURUECKHOLBAR:
+        raise AblaufFehler(409, "nicht_zurueckholbar")
+    notiz = (notiz or "").strip()
+    with db.transaktion():
+        db.ausfuehren("""UPDATE anforderungen SET status = 'entwurf', bearbeiter_id = NULL, frage_von = NULL, stand_rueckfrage = NULL,
+                         uebermittelt = NULL WHERE id = ?""", (anforderung_id,))
+        _verlauf(db, anforderung_id, ich["id"], "zurueckgeholt", notiz)
+    # Wer gerade dran war, soll wissen, dass er nichts mehr tun muss
+    empfaenger = []
+    if a["status"] == "genehmigung" and a["bearbeiter_id"]:
+        g = benutzer(db, a["bearbeiter_id"])
+        empfaenger = [g["email"], *[v["email"] for v in vertreter_von(db, g["id"])]]
+    elif a["status"] == "genehmigt":
+        katalog = db.eins("SELECT email FROM kataloge WHERE id = ?", (a["katalog_id"],))
+        empfaenger = [katalog["email"], *[p["email"] for p in ausfuehrende(db, a["katalog_id"])]]
+    empfaenger = [e for e in empfaenger if e]
+    if empfaenger and _ereignis_an(db, "entscheidung"):
+        mail.einreihen(db, empfaenger, f"Zurückgezogen: Anforderung Nr. {a['id']} – {a['anlass']}",
+                       _text(db, a, f"Guten Tag,\n\n{a['antragsteller']} hat diese Anforderung zurückgezogen. Sie müssen nichts mehr tun.", notiz))
     return laden(db, anforderung_id)
 
 
@@ -431,8 +553,12 @@ def liste(db, ich: dict, ansicht: str, status: str | None = None) -> list[dict]:
     basis = """SELECT a.id, a.status, a.summe, a.anlass, a.datum, a.uhrzeit, a.ort, a.erstellt, a.uebermittelt, a.bearbeiter_id,
                       k.name AS katalog, k.sachkonto, s.anzeigename AS antragsteller, g.anzeigename AS bearbeiter,
                       ks.nummer AS kostenstelle_nummer, ks.bezeichnung AS kostenstelle_bezeichnung,
-                      COALESCE((SELECT MAX(v.zeit) FROM verlauf v WHERE v.anforderung_id = a.id), a.erstellt) AS seit
+                      COALESCE((SELECT MAX(v.zeit) FROM verlauf v WHERE v.anforderung_id = a.id), a.erstellt) AS seit,
+                      a.frage_von, f.anzeigename AS frage_von_name,
+                      lv.aktion AS letzte_aktion, lv.notiz AS letzte_notiz, lv.aenderungen AS letzte_aenderungen
                  FROM anforderungen a
+                 LEFT JOIN benutzer f ON f.id = a.frage_von
+                 LEFT JOIN verlauf lv ON lv.id = (SELECT MAX(x.id) FROM verlauf x WHERE x.anforderung_id = a.id)
                  JOIN kataloge k ON k.id = a.katalog_id
                  JOIN benutzer s ON s.id = a.antragsteller_id
                  LEFT JOIN kostenstellen ks ON ks.id = a.kostenstelle_id
@@ -446,7 +572,7 @@ def liste(db, ich: dict, ansicht: str, status: str | None = None) -> list[dict]:
         bedingungen.append(f"a.status = 'genehmigung' AND a.bearbeiter_id IN ({','.join('?' * len(ids))})")
         werte += ids
     elif ansicht == "ausfuehren":
-        kat = kataloge_fuer(db, ich["id"], "ausfuehrender")
+        kat = kataloge_zum_ausfuehren(db, ich)
         if not kat:
             return []
         bedingungen.append(f"a.katalog_id IN ({','.join('?' * len(kat))}) AND a.status IN ('genehmigt', 'erledigt')")
@@ -487,28 +613,32 @@ def offene_zahlen(db, ich: dict) -> dict:
     ids = [ich["id"], *vertretene(db, ich["id"])]
     genehmigen = db.eins(f"SELECT COUNT(*) AS n FROM anforderungen WHERE status = 'genehmigung' AND bearbeiter_id IN ({','.join('?' * len(ids))})",
                          tuple(ids))["n"]
-    kat = kataloge_fuer(db, ich["id"], "ausfuehrender")
+    kat = kataloge_zum_ausfuehren(db, ich)
     ausfuehren = 0
     if kat:
         ausfuehren = db.eins(f"SELECT COUNT(*) AS n FROM anforderungen WHERE status = 'genehmigt' AND katalog_id IN ({','.join('?' * len(kat))})",
                              tuple(kat))["n"]
-    rueckfragen = db.eins("SELECT COUNT(*) AS n FROM anforderungen WHERE status = 'rueckfrage' AND antragsteller_id = ?", (ich["id"],))["n"]
+    rueckfragen = db.eins("""SELECT COUNT(*) AS n FROM anforderungen
+                              WHERE antragsteller_id = ? AND (status = 'rueckfrage' OR (status = 'genehmigt' AND frage_von IS NOT NULL))""",
+                          (ich["id"],))["n"]
     return {"genehmigen": genehmigen, "ausfuehren": ausfuehren, "rueckfragen": rueckfragen}
 
 
 def aufgaben(db, ich: dict) -> dict:
     """Alles für die Startseite: Was muss ich tun, was läuft bei mir?"""
     rueckfragen = db.alle("""
-        SELECT a.id, a.anlass, a.summe, a.datum, a.uhrzeit, k.name AS katalog,
+        SELECT a.id, a.status, a.anlass, a.summe, a.datum, a.uhrzeit, k.name AS katalog,
                v.notiz, b.anzeigename AS von, n.anzeigename AS im_namen_von, v.zeit AS seit
           FROM anforderungen a
           JOIN kataloge k ON k.id = a.katalog_id
-          LEFT JOIN verlauf v ON v.id = (SELECT MAX(id) FROM verlauf WHERE anforderung_id = a.id AND aktion = 'rueckfrage')
+          LEFT JOIN verlauf v ON v.id = (SELECT MAX(id) FROM verlauf WHERE anforderung_id = a.id AND aktion IN ('rueckfrage', 'frage'))
           LEFT JOIN benutzer b ON b.id = v.benutzer_id
           LEFT JOIN benutzer n ON n.id = v.im_namen_von
-         WHERE a.status = 'rueckfrage' AND a.antragsteller_id = ?
+         WHERE a.antragsteller_id = ? AND (a.status = 'rueckfrage' OR (a.status = 'genehmigt' AND a.frage_von IS NOT NULL))
          ORDER BY v.zeit""", (ich["id"],))
-    ausfuehren = liste(db, ich, "ausfuehren", "genehmigt") if kataloge_fuer(db, ich["id"], "ausfuehrender") else []
+    for r in rueckfragen:  # „frage“ = Frage der Ausführenden: beantworten in der Ansicht, nicht im Editor
+        r["art"] = "rueckfrage" if r.pop("status") == "rueckfrage" else "frage"
+    ausfuehren = liste(db, ich, "ausfuehren", "genehmigt") if kataloge_zum_ausfuehren(db, ich) else []
     eigene = liste(db, ich, "meine")
     return {
         "rueckfragen": rueckfragen,
@@ -524,7 +654,7 @@ def tagesliste(db, ich: dict, tag: str) -> dict:
     if "verwalten" in ich["rechte"]:
         kat = [r["id"] for r in db.alle("SELECT id FROM kataloge")]
     else:
-        kat = kataloge_fuer(db, ich["id"], "ausfuehrender")
+        kat = kataloge_zum_ausfuehren(db, ich)
     if not kat:
         raise AblaufFehler(403, "keine_berechtigung")
     ids = [r["id"] for r in db.alle(
@@ -700,6 +830,30 @@ def _benachrichtigen_antragsteller(db, anforderung_id: int, was: str, notiz: str
     }[was]
     mail.einreihen(db, person["email"], f"Anforderung Nr. {a['id']} {titel}: {a['anlass']}",
                    _text(db, a, f"Hallo {person['anzeigename']},\n\n{einleitung}", (notiz or "").strip()))
+
+
+def _benachrichtigen_beteiligte(db, anforderung_id: int, ich: dict, aktion: str, notiz: str) -> None:
+    """Notiz, Frage oder Antwort: an alle, die mit der Anforderung zu tun haben – außer an mich selbst."""
+    if not _ereignis_an(db, "notiz"):
+        return
+    a = laden(db, anforderung_id)
+    ids = {a["antragsteller_id"], a["bearbeiter_id"], a["frage_von"]}
+    ids |= {r["benutzer_id"] for r in db.alle("SELECT DISTINCT benutzer_id FROM verlauf WHERE anforderung_id = ?", (anforderung_id,))}
+    if a["status"] in ("genehmigt", "erledigt"):
+        ids |= {p["id"] for p in ausfuehrende(db, a["katalog_id"])}
+    ids.discard(None)
+    ids.discard(ich["id"])
+    einleitung = {
+        "frage": f"{ich['anzeigename']} hat eine Frage zu dieser Anforderung. Bitte antworten Sie im Anforderungstool.",
+        "antwort": f"{ich['anzeigename']} hat auf Ihre Frage geantwortet.",
+        "notiz": f"{ich['anzeigename']} hat eine Notiz zu dieser Anforderung geschrieben.",
+    }[aktion]
+    titel = {"frage": "Frage", "antwort": "Antwort", "notiz": "Notiz"}[aktion]
+    for bid in ids:
+        p = benutzer(db, bid)
+        if p and p["aktiv"] and p["email"]:
+            mail.einreihen(db, p["email"], f"{titel} zu Anforderung Nr. {a['id']}: {a['anlass']}",
+                           _text(db, a, f"Hallo {p['anzeigename']},\n\n{einleitung}", notiz))
 
 
 def _benachrichtigen_genehmigt(db, anforderung_id: int) -> None:

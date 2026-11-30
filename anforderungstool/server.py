@@ -87,6 +87,11 @@ class Notiz(BaseModel):
     notiz: str = Field(default="", max_length=2000)
 
 
+class NotizFrage(BaseModel):
+    notiz: str = Field(default="", max_length=2000)
+    frage: bool = False
+
+
 class Entscheidung(BaseModel):
     aktion: str
     notiz: str = Field(default="", max_length=2000)
@@ -449,7 +454,7 @@ def erstelle_app(pfade: Pfade, hintergrund: bool = True) -> FastAPI:
             "kataloge": db.alle(f"SELECT id, name, beschreibung, art FROM kataloge WHERE id IN ({','.join('?' * len(k)) or 'NULL'}) ORDER BY name",
                                 tuple(k)),
             "pfleger": bool(ablauf.kataloge_fuer(db, ich["id"], "pfleger")),
-            "ausfuehrender": bool(ablauf.kataloge_fuer(db, ich["id"], "ausfuehrender")),
+            "ausfuehrender": bool(ablauf.kataloge_zum_ausfuehren(db, ich)),
             "genehmiger": bool(db.eins("SELECT 1 FROM benutzer WHERE vorgesetzter_id = ? AND aktiv = 1", (ich["id"],))
                                or ablauf.vertretene(db, ich["id"])),
             "offen": ablauf.offene_zahlen(db, ich),
@@ -475,6 +480,10 @@ def erstelle_app(pfade: Pfade, hintergrund: bool = True) -> FastAPI:
                 "adresse_fehlt": not db.einstellung("adresse", ""),
                 "mail_fehler": db.eins("SELECT COUNT(*) AS n FROM mails WHERE status = 'fehler'")["n"],
                 "hierarchie": len(ablauf.hierarchie_hinweise(db)),
+                # ohne Ausführende kann nur die Verwaltung „erledigt“ melden
+                "ohne_ausfuehrende": [r["name"] for r in db.alle(
+                    f"SELECT name FROM kataloge WHERE aktiv = 1 AND id IN ({','.join('?' * len(ohne)) or 'NULL'}) ORDER BY name",
+                    tuple(ohne))] if (ohne := ablauf.kataloge_ohne_ausfuehrende(db)) else [],
             }
         return daten
 
@@ -501,7 +510,7 @@ def erstelle_app(pfade: Pfade, hintergrund: bool = True) -> FastAPI:
             # Genehmigungsweg ab der zuständigen Person, damit jeder sieht, wie es weitergeht
             a["kette"] = [{"id": g["id"], "name": g["anzeigename"], "grenze": g["grenze"], "aktiv": bool(g["aktiv"])},
                           *ablauf.kette_nach_oben(db, g["id"])]
-        a["budget"] = auswertung.budget_fuer(db, a)
+        a["budget"] = auswertung.budget_fuer(db, a) if ablauf.budget_sichtbar(db, a, ich) else None
         return a
 
     @app.get("/api/anforderungen")
@@ -544,6 +553,14 @@ def erstelle_app(pfade: Pfade, hintergrund: bool = True) -> FastAPI:
     @app.post("/api/anforderungen/{anforderung_id}/entscheidung")
     def anforderung_entscheiden(anforderung_id: int, daten: Entscheidung, ich: dict = Depends(angemeldet)):
         return _mit_aktionen(ablauf.entscheiden(db, ich, anforderung_id, daten.aktion, daten.notiz), ich)
+
+    @app.post("/api/anforderungen/{anforderung_id}/notiz")
+    def anforderung_notiz(anforderung_id: int, daten: NotizFrage, ich: dict = Depends(angemeldet)):
+        return _mit_aktionen(ablauf.notiz_hinzufuegen(db, ich, anforderung_id, daten.notiz, daten.frage), ich)
+
+    @app.post("/api/anforderungen/{anforderung_id}/zurueckholen")
+    def anforderung_zurueckholen(anforderung_id: int, daten: Notiz, ich: dict = Depends(angemeldet)):
+        return _mit_aktionen(ablauf.zurueckholen(db, ich, anforderung_id, daten.notiz), ich)
 
     @app.post("/api/anforderungen/{anforderung_id}/erledigt")
     def anforderung_erledigt(anforderung_id: int, daten: Notiz, ich: dict = Depends(angemeldet)):
@@ -745,9 +762,14 @@ def erstelle_app(pfade: Pfade, hintergrund: bool = True) -> FastAPI:
         zuordnung = {}
         for r in db.alle("SELECT z.benutzer_id, z.rolle, k.id, k.name FROM katalog_zuordnung z JOIN kataloge k ON k.id = z.katalog_id ORDER BY k.name"):
             zuordnung.setdefault(r["benutzer_id"], {}).setdefault(r["rolle"], []).append({"id": r["id"], "name": r["name"]})
+        stellen = {}
+        for r in db.alle("""SELECT m.benutzer_id, f.name FROM fachstelle_mitglieder m JOIN fachstellen f ON f.id = m.fachstelle_id
+                             ORDER BY f.reihenfolge, f.name"""):
+            stellen.setdefault(r["benutzer_id"], []).append(r["name"])
         for z in zeilen:
             z["rechte"] = json.loads(z["rechte"])
             z["kataloge"] = zuordnung.get(z["id"], {})
+            z["fachstellen"] = stellen.get(z["id"], [])
         return zeilen
 
     @app.get("/api/benutzer/auswahl")
@@ -1178,7 +1200,7 @@ def erstelle_app(pfade: Pfade, hintergrund: bool = True) -> FastAPI:
         inaktiv, ad = auth.sitzungsdauer(db)
         return {
             "adresse": db.einstellung("adresse", ""),
-            "mail_ereignisse": {**{"neue_aufgabe": True, "entscheidung": True, "genehmigt": True, "erledigt": True},
+            "mail_ereignisse": {**{"neue_aufgabe": True, "entscheidung": True, "genehmigt": True, "erledigt": True, "notiz": True},
                                 **(db.einstellung("mail_ereignisse", {}) or {})},
             "sicherung_anzahl": db.einstellung("sicherung_anzahl", wartung.STANDARD_ANZAHL),
             "sitzung_inaktiv_stunden": inaktiv,
@@ -1201,7 +1223,7 @@ def erstelle_app(pfade: Pfade, hintergrund: bool = True) -> FastAPI:
                 raise fehler(400, "adresse_ungueltig")
             db.setze_einstellung("adresse", adresse)
         if daten.mail_ereignisse is not None:
-            erlaubt = {"neue_aufgabe", "entscheidung", "genehmigt", "erledigt"}
+            erlaubt = {"neue_aufgabe", "entscheidung", "genehmigt", "erledigt", "notiz"}
             db.setze_einstellung("mail_ereignisse", {k: v for k, v in daten.mail_ereignisse.items() if k in erlaubt})
         if daten.budget_modus is not None and daten.budget_modus not in auswertung.MODI:
             raise fehler(400, "budget_modus_unbekannt")

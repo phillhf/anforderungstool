@@ -1,5 +1,18 @@
 # Änderungen
 
+## [0.7.0] – 30.11.2026
+
+Klarer, wer wo was einträgt – nach einer genauen Durchsicht der Bedienung aus Sicht jeder Rolle.
+
+- **Rückfragen:** Die Antwort schreibt man jetzt direkt unter die Frage, und sie ist Pflicht. Der Genehmiger sieht auf seiner Übersicht „zurück nach Rückfrage“, die Antwort und **was geändert wurde** (z. B. „Brötchen belegt: 20 → 10 Stück“). Die Änderungen stehen auch im Verlauf. Gilt ebenso für Ausnahmeanträge.
+- **Notizen bei Anforderungen:** Alle Beteiligten können eine Notiz schreiben, z. B. „nur teilweise geliefert“. Alle anderen bekommen eine E-Mail (abschaltbar unter *Einstellungen → E-Mail*).
+- **Frage der Ausführenden:** Die Küche oder andere Ausführende können der Antragstellerin eine Frage stellen, ohne dass die Genehmigung verloren geht. Die Frage steht bei ihr ganz oben auf der Übersicht, sie antwortet mit einem Klick.
+- **Zurückholen:** Wer sich vertan hat, holt die eigene Anforderung als Entwurf zurück, solange sie noch nicht erledigt ist. Wer gerade dran war, bekommt eine E-Mail.
+- **Kataloge ohne Ausführende:** Genehmigte Anforderungen daraus meldet jetzt die Verwaltung erledigt. Bisher blieben sie für immer offen. Der Admin bekommt auf der Übersicht einen Hinweis.
+- **Beschriftungen:** In jedem Dialog steht, wer den Text liest („Deine Frage an Anna Antrag“, „Rückfrage senden“). „Datum“ heißt jetzt „Termin“, mit Hilfetexten zu Termin, Ort und Bemerkung. Auf der Übersicht steht, wann man eine Anforderung und wann einen Ausnahmeantrag stellt. „als Carl Chef“ heißt jetzt „als Vorgesetzte(r)“ bzw. „für Fachstelle Einkauf“.
+- **Ausnahmeanträge:** Die Liste öffnet den Reiter, in dem gerade Arbeit liegt. Der Einkauf sieht auf der Übersicht „Bestellt – Lieferung offen“. Am Feld „Lieferant“ steht ein Hinweis auf die Vergleichsangebote.
+- Die Ausführenden sehen das Budget der Kostenstelle nicht mehr. Die Benutzerliste zeigt, wer in welcher Fachstelle ist.
+
 ## [0.6.0] – 30.11.2026
 
 Besser bedienbar auf dem **Handy** und auf **Laptops mit geringer Auflösung**.

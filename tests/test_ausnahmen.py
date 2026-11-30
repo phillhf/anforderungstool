@@ -84,7 +84,11 @@ def test_rueckfrage_geht_bei_fragender_stelle_weiter(app, haus, stellen):
     # Antragsteller ändert und kreuzt dabei die IT an
     a = ich.get(f"/api/ausnahmen/{aid}").json()
     ich.put(f"/api/ausnahmen/{aid}", json={**{k: a[k] for k in ausnahme.FELDER}, "einzelpreis": 200, "fachstellen": [stellen["it"]]})
+    r = ich.post(f"/api/ausnahmen/{aid}/uebermitteln", json={})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "antwort_fehlt"  # Antwort ist Pflicht
     a = ich.post(f"/api/ausnahmen/{aid}/uebermitteln", json={"notiz": "Angebot hängt an"}).json()
+    geaendert = a["verlauf"][-1]["aenderungen"]
+    assert "Preis je Stück: 250,00 € → 200,00 €" in geaendert and "Fachstellen neu: IT" in geaendert, geaendert
     # Chef bleibt freigegeben, IT kommt vor den Einkauf (der hatte noch nicht freigegeben)
     assert weg(a) == [("Chef", "freigegeben"), ("IT", "offen"), ("Einkauf", "offen"), ("Geschäftsführung", "offen")]
     assert a["verlauf"][-1]["aktion"] == "erneut_uebermittelt" and a["verlauf"][-1]["weiter_an"] == "IT"

@@ -95,6 +95,11 @@ function naechsterSchritt(z, ansicht) {
   if (["erledigt", "abgelehnt"].includes(z.status)) return null;
   if (z.status === "entwurf") return h("small.schritt", t("liste.noch_uebermitteln"));
   if (ansicht === "genehmigen") return h("small.schritt", t("liste.wartet"), " ", seitMarke(z.seit));
+  if (z.status === "genehmigt" && z.frage_von_name) {
+    // Frage der Ausführenden an die Antragstellerin
+    return h("small.schritt", ansicht === "meine" ? h("strong.dran", t("liste.frage_beantworten"))
+      : h("span.dran", t("liste.frage_offen", { name: z.antragsteller })), " · ", seitMarke(z.seit));
+  }
   const meinZug = ansicht === "meine" && z.status === "rueckfrage";
   return h("small.schritt", meinZug ? h("strong.dran", t("liste.du_bist_dran")) : wartetBei(z), " · ", seitMarke(z.seit));
 }
@@ -137,7 +142,13 @@ function positionstabelle(positionen, summe) {
 }
 
 const FARBE = { uebermittelt: "blau", erneut_uebermittelt: "blau", selbst_genehmigt: "gruen", genehmigt: "gruen", befuerwortet: "gelb",
-  rueckfrage: "gelb", abgelehnt: "rot", erledigt: "blau" };
+  rueckfrage: "gelb", abgelehnt: "rot", erledigt: "blau", frage: "gelb", antwort: "blau" };
+
+/** „Was wurde geändert?“ nach einer Rückfrage – eine Zeile je Änderung */
+export function aenderungenListe(text) {
+  if (!text) return null;
+  return h("div.aenderungen", h("small", t("verlauf.geaendert")), h("ul", text.split("\n").map((z) => h("li", z))));
+}
 
 function zeitleiste(a) {
   const punkte = a.verlauf.map((v) => {
@@ -145,13 +156,15 @@ function zeitleiste(a) {
     if (v.weiter_an) titel += ` – ${t("verlauf.weiter_an", { name: v.weiter_an })}`;
     if (v.summe !== null && v.summe !== undefined && v.aktion.endsWith("uebermittelt")) titel += ` (${geld(v.summe)})`;
     const wer = v.im_namen_von ? t("verlauf.in_vertretung", { name: v.benutzer, fuer: v.im_namen_von }) : v.benutzer;
-    return h(`li.${FARBE[v.aktion] || ""}`, h("strong", titel), h("small", `${wer} · ${zeitText(v.zeit)}`), v.notiz ? h("p.notiz", v.notiz) : null);
+    return h(`li.${FARBE[v.aktion] || ""}`, h("strong", titel), h("small", `${wer} · ${zeitText(v.zeit)}`), v.notiz ? h("p.notiz", v.notiz) : null,
+      aenderungenListe(v.aenderungen));
   });
   // offener nächster Schritt
   let offen = null;
   if (a.status === "genehmigung") offen = t("verlauf.wartet_auf", { name: a.bearbeiter });
   else if (a.status === "rueckfrage") offen = t("verlauf.wartet_antragsteller", { name: a.antragsteller });
-  else if (a.status === "genehmigt") offen = t("verlauf.wartet_ausfuehrung", { katalog: a.katalog });
+  else if (a.status === "genehmigt" && a.frage_von_name) offen = t("verlauf.wartet_antwort", { name: a.antragsteller, von: a.frage_von_name });
+  else if (a.status === "genehmigt") offen = t(a.ohne_ausfuehrende ? "verlauf.wartet_ausfuehrung_verwaltung" : "verlauf.wartet_ausfuehrung", { katalog: a.katalog });
   if (offen) {
     const zusatz = a.status === "genehmigung" && a.bearbeiter_vertretung?.length ? t("verlauf.vertretung_aktiv", { namen: a.bearbeiter_vertretung.join(", ") }) : null;
     const seit = a.verlauf.length ? a.verlauf[a.verlauf.length - 1].zeit : a.erstellt;
@@ -164,7 +177,7 @@ function zeitleiste(a) {
       punkte.push(h("li.spaeter", h("span", t(s.endgueltig ? "verlauf.danach_endgueltig" : "verlauf.danach_befuerworten", { name: s.name }))));
     }
     if (!weg.erreichbar) punkte.push(h("li.spaeter.problem", h("span", t("verlauf.weg_endet"))));
-    else punkte.push(h("li.spaeter", h("span", t("verlauf.danach_ausfuehrung", { katalog: a.katalog }))));
+    else punkte.push(h("li.spaeter", h("span", t(a.ohne_ausfuehrende ? "verlauf.danach_verwaltung" : "verlauf.danach_ausfuehrung", { katalog: a.katalog }))));
   } else if (a.status === "rueckfrage") {
     punkte.push(h("li.spaeter", h("span", t("verlauf.danach_neu"))));
   }
@@ -188,9 +201,46 @@ function zeigeAnsicht(wurzel, a) {
     aktionen,
     h("div.spalten",
       h("div", h("div.box", h("h2", t("anforderung.angaben")), kopfdaten(a)), h("div.box", h("h2", t("anforderung.positionen")), positionstabelle(a.positionen, a.summe)),
-        budgetBox(a.budget, a.kostenstelle_nummer)),
+        budgetBox(a.budget, a.kostenstelle_nummer), notizBox(a, (neu) => zeigeAnsicht(wurzel, neu))),
       h("div.box", h("h2", t("anforderung.verlauf")), zeitleiste(a)))
   );
+}
+
+/**
+ * Notiz an alle Beteiligten – z. B. „bitte ins Fach legen“ oder „nur teilweise geliefert“.
+ * Die Ausführenden können damit auch eine Frage an die Antragstellerin stellen, ohne dass die Genehmigung verloren geht.
+ */
+function notizBox(a, neu) {
+  if (!a.aktionen.includes("notiz")) return null;
+  const ich = zustand.ich;
+  const istAntragsteller = a.antragsteller_id === ich.id;
+  const offeneFrage = a.status === "genehmigt" && a.frage_von_name;
+  // Die Antwort auf eine offene Frage steht schon oben in der Aktionsleiste
+  if (offeneFrage && istAntragsteller) return null;
+  const feld = h("textarea", { rows: 3, maxLength: 2000, placeholder: t("anforderung.notiz_beispiel") });
+  const senden = async (frage) => {
+    if (!feld.value.trim()) {
+      feld.classList.add("fehlt");
+      feld.focus();
+      return;
+    }
+    try {
+      const r = await api(`anforderungen/${a.id}/notiz`, { methode: "POST", daten: { notiz: feld.value, frage } });
+      zustand.zaehler?.();
+      melden(t(frage ? "anforderung.erfolg.frage" : "anforderung.erfolg.notiz"));
+      neu(r);
+    } catch (e) {
+      fehlerMelden(e);
+    }
+  };
+  return h("div.box.nicht-drucken",
+    h("h2", t("anforderung.notiz_titel")),
+    h("p.hinweis", t(a.aktionen.includes("frage") ? "anforderung.notiz_hilfe_ausfuehrung" : "anforderung.notiz_hilfe", { name: a.antragsteller })),
+    feld,
+    h("div.knopfreihe", { style: { marginTop: "8px" } },
+      h("button.knopf.rand", { onclick: () => senden(false) }, t("anforderung.notiz_senden")),
+      a.aktionen.includes("frage") && !offeneFrage
+        ? h("button.knopf.rand", { onclick: () => senden(true) }, t("anforderung.frage_senden", { name: a.antragsteller })) : null));
 }
 
 /** Neuen Entwurf als Kopie anlegen und gleich zum Bearbeiten öffnen */
@@ -223,7 +273,7 @@ export function budgetHinweis(select) {
 
 function aktionsleiste(a, neu) {
   const k = a.aktionen;
-  if (!k.length) return null;
+  const ich = zustand.ich;
   const knoepfe = [];
   let text = null;
   const ausfuehren = async (pfad, daten) => {
@@ -241,6 +291,39 @@ function aktionsleiste(a, neu) {
     else text = t("anforderung.entwurf_text");
     knoepfe.push(h("a.knopf.rand", { href: `#/anforderung/${a.id}/bearbeiten` }, t("aktion.bearbeiten")));
     knoepfe.push(h("button.knopf", { onclick: () => uebermittelnDialog(a).then((r) => r && neu(r)) }, t(a.status === "rueckfrage" ? "aktion.erneut_uebermitteln" : "aktion.uebermitteln")));
+  }
+  // Frage der Ausführenden: die Antragstellerin antwortet direkt hier
+  if (a.status === "genehmigt" && a.frage_von_name && a.antragsteller_id === ich.id) {
+    const frage = [...a.verlauf].reverse().find((v) => v.aktion === "frage");
+    const antwort = h("textarea", { rows: 3, maxLength: 2000, placeholder: t("anforderung.antwort_beispiel") });
+    return h("div.aktionsleiste.frage",
+      h("div.frage-text",
+        h("strong", t("anforderung.frage_von", { name: a.frage_von_name })),
+        frage ? h("p.notiz", frage.notiz) : null,
+        h("label.feld.pflicht", h("span", t("anforderung.deine_antwort", { name: a.frage_von_name })), antwort),
+        h("div.knopfreihe",
+          h("button.knopf", {
+            onclick: async () => {
+              if (!antwort.value.trim()) {
+                antwort.classList.add("fehlt");
+                antwort.focus();
+                return;
+              }
+              const r = await ausfuehren("notiz", { notiz: antwort.value });
+              if (r) {
+                melden(t("anforderung.erfolg.antwort"));
+                neu(r);
+              }
+            },
+          }, t("anforderung.antwort_senden")),
+          zurueckholenKnopf(a, ausfuehren, neu))));
+  }
+  if (a.status === "genehmigt" && a.frage_von_name && k.includes("erledigen")) {
+    text = t("anforderung.frage_wartet", { name: a.antragsteller });
+  }
+  if (k.includes("zurueckholen")) {
+    if (!text) text = t(`anforderung.zurueckholen_text.${a.status}`, { name: a.bearbeiter || "", katalog: a.katalog });
+    knoepfe.push(zurueckholenKnopf(a, ausfuehren, neu));
   }
   if (k.includes("loeschen")) {
     knoepfe.push(h("button.knopf-flach.gefahr", {
@@ -268,10 +351,13 @@ function aktionsleiste(a, neu) {
     ];
     const entscheiden = (aktion, pflicht) => {
       const name = aktion === "genehmigen" && !reicht ? t("aktion.befuerworten") : t(`aktion.${aktion}`);
+      // Wer liest den Text? Das steht direkt am Feld.
+      const art = aktion === "genehmigen" ? (reicht ? "genehmigen" : "befuerworten") : aktion;
       return formularDialog({
         titel: name,
-        felder: [{ name: "notiz", label: t(pflicht ? "anforderung.begruendung" : "anforderung.notiz_optional"), typ: "textfeld", pflicht }],
-        speichernText: name,
+        felder: [{ name: "notiz", label: t(`anforderung.dialog.${art}.label`, { name: a.antragsteller }), typ: "textfeld", pflicht,
+          hilfe: t(`anforderung.dialog.${art}.hilfe`, { name: a.antragsteller }) }],
+        speichernText: t(`anforderung.dialog.${art}.knopf`),
         speichern: async (w) => {
           if (pflicht && !w.notiz.trim()) throw new Error(t("fehler.notiz_fehlt"));
           return api(`anforderungen/${a.id}/entscheidung`, { methode: "POST", daten: { aktion, notiz: w.notiz } });
@@ -293,7 +379,8 @@ function aktionsleiste(a, neu) {
     knoepfe.push(h("button.knopf.gruen", {
       onclick: () => formularDialog({
         titel: t("aktion.erledigen"),
-        felder: [{ name: "notiz", label: t("anforderung.notiz_optional"), typ: "textfeld" }],
+        felder: [{ name: "notiz", label: t("anforderung.dialog.erledigen.label", { name: a.antragsteller }), typ: "textfeld",
+          hilfe: t("anforderung.dialog.erledigen.hilfe") }],
         speichernText: t("aktion.erledigen"),
         speichern: (w) => api(`anforderungen/${a.id}/erledigt`, { methode: "POST", daten: w }),
       }).then((r) => {
@@ -305,17 +392,45 @@ function aktionsleiste(a, neu) {
       }),
     }, t("aktion.erledigen")));
   }
+  if (!knoepfe.length && !text) return null;
   return h("div.aktionsleiste", text ? h("p", text) : null, knoepfe);
 }
 
-async function uebermittelnDialog(a) {
-  const felder = a.status === "rueckfrage" ? [{ name: "notiz", label: t("anforderung.antwort"), typ: "textfeld" }] : [];
+function zurueckholenKnopf(a, ausfuehren, neu) {
+  return h("button.knopf-flach", {
+    onclick: async () => {
+      const r = await formularDialog({
+        titel: t("aktion.zurueckholen"),
+        felder: [{ typ: "element", name: "_info", lesen: () => null, element: h("p", t("anforderung.zurueckholen_frage")) },
+          { name: "notiz", label: t("anforderung.dialog.zurueckholen.label"), typ: "textfeld" }],
+        speichernText: t("aktion.zurueckholen"),
+        speichern: (w) => api(`anforderungen/${a.id}/zurueckholen`, { methode: "POST", daten: { notiz: w.notiz || "" } }),
+      });
+      if (r && r.id) {
+        zustand.zaehler?.();
+        melden(t("anforderung.erfolg.zurueckgeholt"));
+        location.hash = `#/anforderung/${a.id}/bearbeiten`;
+      }
+    },
+  }, `↩ ${t("aktion.zurueckholen")}`);
+}
+
+/** antwort: aus dem Editor schon ausgefüllt – sonst fragt der Dialog danach (Pflicht nach einer Rückfrage) */
+async function uebermittelnDialog(a, antwort = null) {
+  const rueckfrage = a.status === "rueckfrage" ? [...a.verlauf].reverse().find((v) => v.aktion === "rueckfrage") : null;
+  const fragender = rueckfrage ? rueckfrage.im_namen_von || rueckfrage.benutzer : "";
+  const felder = rueckfrage && !antwort
+    ? [{ name: "notiz", label: t("anforderung.deine_antwort", { name: fragender }), typ: "textfeld", pflicht: true }] : [];
   const ergebnis = await formularDialog({
     titel: t(a.status === "rueckfrage" ? "aktion.erneut_uebermitteln" : "aktion.uebermitteln"),
     felder: [{ typ: "element", name: "_info", lesen: () => null,
       element: h("div", h("p", t("anforderung.uebermitteln_frage", { summe: geld(a.summe) })), wegHinweis(a.summe)) }, ...felder],
     speichernText: t("aktion.uebermitteln"),
-    speichern: (w) => api(`anforderungen/${a.id}/uebermitteln`, { methode: "POST", daten: { notiz: w.notiz || "" } }),
+    speichern: (w) => {
+      const notiz = antwort || w.notiz || "";
+      if (rueckfrage && !notiz.trim()) throw new Error(t("fehler.antwort_fehlt"));
+      return api(`anforderungen/${a.id}/uebermitteln`, { methode: "POST", daten: { notiz } });
+    },
   });
   if (ergebnis && ergebnis.id) {
     zustand.zaehler?.();
@@ -347,7 +462,8 @@ async function zeigeEditor(wurzel, a) {
   let katalogId = a?.katalog_id ?? (kataloge.length === 1 ? kataloge[0].id : null);
   const mengen = new Map((a?.positionen || []).map((p) => [p.produkt_id, p.menge]));
 
-  const feld = (name, el, pflicht = false) => h(`label.feld${pflicht ? ".pflicht" : ""}`, h("span", t(`feld.${name}`)), el);
+  const feld = (name, el, pflicht = false, hilfe = null) =>
+    h(`label.feld${pflicht ? ".pflicht" : ""}`, h("span", t(`feld.${name}`)), el, hilfe ? h("small", hilfe) : null);
   const eingaben = {
     anlass: h("input", { value: a?.anlass || "", maxLength: 200, placeholder: t("editor.anlass_beispiel") }),
     datum: h("input", { type: "date", value: a?.datum || "" }),
@@ -356,8 +472,12 @@ async function zeigeEditor(wurzel, a) {
     kostenstelle_id: h("select",
       h("option", { value: "" }, t("editor.bitte_waehlen")),
       kostenstellen.map((k) => h("option", { value: k.id, selected: k.id === (a ? a.kostenstelle_id : ich.kostenstelle_id) }, `${k.nummer} ${k.bezeichnung}`))),
-    bemerkung: h("textarea", { maxLength: 2000, rows: 3 }, a?.bemerkung || ""),
+    bemerkung: h("textarea", { maxLength: 2000, rows: 3, placeholder: t("editor.bemerkung_beispiel") }, a?.bemerkung || ""),
   };
+  // Nach einer Rückfrage: die Antwort gehört direkt unter die Frage – nicht versteckt in den Übermitteln-Dialog
+  const rueckfrage = a?.status === "rueckfrage" ? [...a.verlauf].reverse().find((v) => v.aktion === "rueckfrage") : null;
+  const fragender = rueckfrage ? rueckfrage.im_namen_von || rueckfrage.benutzer : "";
+  const antwortFeld = rueckfrage ? h("textarea", { rows: 3, maxLength: 2000, placeholder: t("anforderung.antwort_beispiel") }) : null;
   const katalogAuswahl = h("select", {
     onchange: async (e) => {
       if ((mengen.size || shopPositionen.length) && !(await bestaetigen(t("editor.katalog_wechseln"), t("editor.wechseln")))) {
@@ -508,12 +628,16 @@ async function zeigeEditor(wurzel, a) {
   function pflichtPruefen() {
     const d = daten();
     const fehlt = [];
-    for (const [name, el] of [["anlass", eingaben.anlass], ["datum", eingaben.datum], ["ort", eingaben.ort], ["kostenstelle", eingaben.kostenstelle_id]]) {
-      const leer = name === "kostenstelle" ? !d.kostenstelle_id : !d[name];
+    for (const [name, el] of [["anlass", eingaben.anlass], ["termin", eingaben.datum], ["ort", eingaben.ort], ["kostenstelle", eingaben.kostenstelle_id]]) {
+      const leer = name === "kostenstelle" ? !d.kostenstelle_id : name === "termin" ? !d.datum : !d[name];
       el.classList.toggle("fehlt", leer);
       if (leer) fehlt.push(t(`feld.${name}`));
     }
     if (!d.positionen.length) fehlt.push(t("editor.mindestens_ein_produkt"));
+    if (antwortFeld) {
+      antwortFeld.classList.toggle("fehlt", !antwortFeld.value.trim());
+      if (!antwortFeld.value.trim()) fehlt.unshift(t("editor.deine_antwort_kurz"));
+    }
     return fehlt;
   }
 
@@ -540,7 +664,7 @@ async function zeigeEditor(wurzel, a) {
       try {
         const id = await speichern();
         const aktuell = await api(`anforderungen/${id}`);
-        const r = await uebermittelnDialog(aktuell);
+        const r = await uebermittelnDialog(aktuell, antwortFeld ? antwortFeld.value.trim() : null);
         if (r) location.hash = `#/anforderung/${id}`;
       } catch (e) {
         fehlerEl.textContent = e.message;
@@ -549,20 +673,23 @@ async function zeigeEditor(wurzel, a) {
     },
   }, t(a?.status === "rueckfrage" ? "aktion.erneut_uebermitteln" : "aktion.uebermitteln"));
 
-  const rueckfrage = a?.status === "rueckfrage" ? [...a.verlauf].reverse().find((v) => v.aktion === "rueckfrage") : null;
   leeren(
     wurzel,
     h("div.seitenkopf", h("h1", a ? `${nummer(a.id)} ${t("editor.bearbeiten")}` : t("editor.neu"))),
-    rueckfrage ? h("div.warnung", h("strong", t("editor.rueckfrage_von", { name: rueckfrage.im_namen_von || rueckfrage.benutzer })), h("p.notiz", rueckfrage.notiz)) : null,
+    rueckfrage ? h("div.warnung.rueckfrage-box",
+      h("strong", t("editor.rueckfrage_von", { name: fragender })), h("p.notiz", rueckfrage.notiz),
+      h("p.hinweis", t("editor.rueckfrage_hilfe", { name: fragender })),
+      h("label.feld.pflicht", h("span", t("anforderung.deine_antwort", { name: fragender })), antwortFeld)) : null,
     h("div.box",
       h("h2", t("editor.schritt_katalog")),
       kataloge.length > 1 || !katalogId ? feld("katalog", katalogAuswahl, true) : h("p", h("strong", kataloge[0].name)),
       produktBox, summeEl, wegEl),
     h("div.box",
       h("h2", t("editor.schritt_angaben")),
-      h("div.raster", feld("anlass", eingaben.anlass, true), feld("datum", eingaben.datum, true), feld("uhrzeit", eingaben.uhrzeit),
-        feld("ort", eingaben.ort, true), h("div", feld("kostenstelle", eingaben.kostenstelle_id, true), budgetHinweis(eingaben.kostenstelle_id))),
-      feld("bemerkung", eingaben.bemerkung)),
+      h("div.raster", feld("anlass", eingaben.anlass, true), feld("termin", eingaben.datum, true, t("editor.termin_hilfe")),
+        feld("uhrzeit", eingaben.uhrzeit, false, t("editor.uhrzeit_hilfe")),
+        feld("ort", eingaben.ort, true, t("editor.ort_hilfe")), h("div", feld("kostenstelle", eingaben.kostenstelle_id, true), budgetHinweis(eingaben.kostenstelle_id))),
+      feld("bemerkung", eingaben.bemerkung, false, t("editor.bemerkung_hilfe"))),
     fehlerEl,
     h("div.knopfreihe", knopfUebermitteln, knopfSpeichern, h("a.knopf-flach", { href: a ? `#/anforderung/${a.id}` : "#/anforderungen" }, t("allgemein.abbrechen")))
   );

@@ -42,7 +42,7 @@ def test_budget_stopp_sperrt_endgueltige_genehmigung(app, admin, haus):
     # Rückfrage und Ablehnen gehen weiter
     assert chef.post(f"/api/anforderungen/{aid}/entscheidung", json={"aktion": "rueckfrage", "notiz": "zu teuer"}).status_code == 200
     admin.put(f"/api/kostenstellen/{haus['ks']}/budget", json={"jahr": JAHR, "betrag": 500})
-    ich.post(f"/api/anforderungen/{aid}/uebermitteln", json={})
+    ich.post(f"/api/anforderungen/{aid}/uebermitteln", json={"notiz": "Budget ist erhöht"})
     assert chef.post(f"/api/anforderungen/{aid}/entscheidung", json={"aktion": "genehmigen"}).json()["status"] == "genehmigt"
 
 

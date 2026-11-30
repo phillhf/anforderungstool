@@ -36,7 +36,7 @@ export async function zeigeBenutzer(wurzel, [ansicht = "liste"]) {
   } else {
     inhalt = h("div.box", h("div.tabelle-rahmen", h("table.tabelle",
       h("thead", h("tr", h("th", t("feld.name")), h("th", t("benutzer.vorgesetzter")), h("th.betrag", t("benutzer.grenze_kurz")),
-        h("th.weg-schmal", t("feld.kostenstelle")), h("th.weg-schmal", t("benutzer.kataloge")), h("th.weg-schmal", t("benutzer.rechte")), h("th"))),
+        h("th.weg-schmal", t("feld.kostenstelle")), h("th.weg-schmal", t("benutzer.spalte_zustaendig")), h("th.weg-schmal", t("benutzer.rechte")), h("th"))),
       h("tbody", liste.map((b) => h(`tr${b.aktiv ? "" : ".inaktiv"}`,
         h("td", h("strong", b.anzeigename), h("br"), h("small.gedimmt", `${b.benutzername}${b.email ? ` · ${b.email}` : ""}`),
           b.quelle === "ldap" ? h("span.marke-klein", "AD") : null, b.aktiv ? null : h("span.marke-klein.grau", t("allgemein.inaktiv"))),
@@ -45,7 +45,8 @@ export async function zeigeBenutzer(wurzel, [ansicht = "liste"]) {
         h("td.weg-schmal", b.kostenstelle || "–"),
         h("td.weg-schmal", (b.kataloge.nutzer || []).map((k) => k.name).join(", ") || h("span.gedimmt", "–"),
           (b.kataloge.ausfuehrender || []).map((k) => h("span.marke-klein", t("benutzer.fuehrt_aus", { name: k.name }))),
-          (b.kataloge.pfleger || []).map((k) => h("span.marke-klein.grau", t("benutzer.pflegt", { name: k.name })))),
+          (b.kataloge.pfleger || []).map((k) => h("span.marke-klein.grau", t("benutzer.pflegt", { name: k.name }))),
+          (b.fachstellen || []).map((name) => h("span.marke-klein.gelb", t("benutzer.fachstelle", { name })))),
         h("td.weg-schmal", b.rechte.map((r) => t(`recht.${r}`)).join(", ") || "–"),
         h("td.aktionen",
           h("button.knopf-flach", { onclick: () => dialog(b) }, t("allgemein.bearbeiten")),

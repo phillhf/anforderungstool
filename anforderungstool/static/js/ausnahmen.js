@@ -4,7 +4,7 @@ import {
   ApiFehler, api, bestaetigen, budgetBox, darf, datumText, druckKnopf, exportKnopf, fehlerMelden, formularDialog, geld, h, leeren, melden,
   seitMarke, statusMarke, t, terminMarke, zeitText, zustand,
 } from "./basis.js";
-import { budgetHinweis, kopieren } from "./anforderungen.js";
+import { aenderungenListe, budgetHinweis, kopieren } from "./anforderungen.js";
 
 export function aaNummer(id) {
   return `AA-${String(id).padStart(4, "0")}`;
@@ -32,11 +32,12 @@ function ansichten() {
 
 export async function zeigeAusnahmeListe(wurzel, ansicht) {
   const moeglich = ansichten();
-  if (!moeglich.includes(ansicht)) ansicht = moeglich[0];
-  let status = "";
-  let unteransicht = ansicht;
   const ich = zustand.ich;
   const zahl = { pruefen: ich.offen_ausnahmen.pruefen, bestellung: ich.offen_ausnahmen.bestellen, meine: ich.offen_ausnahmen.rueckfragen };
+  // Ohne Angabe öffnet der Reiter, in dem gerade Arbeit liegt – nicht die (oft leere) eigene Liste
+  if (!moeglich.includes(ansicht)) ansicht = moeglich.find((x) => zahl[x]) || moeglich[0];
+  let status = "";
+  let unteransicht = ansicht;
 
   const box = h("div.box");
   const exportHalter = h("div.export-zeile");
@@ -84,7 +85,8 @@ export async function zeigeAusnahmeListe(wurzel, ansicht) {
         mitAntragsteller ? h("td", z.antragsteller) : null,
         h("td.betrag", geld(z.summe)),
         h("td.status-zelle",
-          unteransicht === "pruefen" ? h("span.status.pruefung", t("ausnahme.als", { station: z.station })) : statusMarke(z.status),
+          unteransicht === "pruefen" ? h("span.status.pruefung", z.station_art === "vorgesetzter" ? t("ausnahme.als_vorgesetzter")
+            : t("ausnahme.fuer_fachstelle", { station: z.station })) : statusMarke(z.status),
           schritt(z, unteransicht))))))));
   }
   await laden();
@@ -206,7 +208,7 @@ function verlauf(a) {
     const wer = !v.benutzer ? t("ausnahme.system") : v.im_namen_von ? t("verlauf.in_vertretung", { name: v.benutzer, fuer: v.im_namen_von }) : v.benutzer;
     const notizAlsText = ["anhang", "anhang_entfernt"].includes(v.aktion);
     return h(`li.${FARBE[v.aktion] || ""}`, h("strong", titel, notizAlsText ? `: ${v.notiz}` : ""), h("small", `${wer} · ${zeitText(v.zeit)}`),
-      v.notiz && !notizAlsText ? h("p.notiz", v.notiz) : null);
+      v.notiz && !notizAlsText ? h("p.notiz", v.notiz) : null, aenderungenListe(v.aenderungen));
   }));
 }
 
@@ -251,10 +253,12 @@ function aktionsleiste(a, neu) {
       h("strong", t("ausnahme.du_pruefst", { station: jetzt.name }), a.vertretung_fuer ? ` ${t("ausnahme.in_vertretung", { name: a.vertretung_fuer })}` : "", " "),
       naechste ? t("ausnahme.freigeben_weiter", { name: naechste.name }) : t("ausnahme.freigeben_ende"),
     ];
+    const art = aktion === "freigeben" ? (naechste ? "freigeben" : "freigeben_ende") : aktion;
     const entscheiden = (aktion, pflicht) => formularDialog({
       titel: t(`ausnahme.aktion.${aktion}`),
-      felder: [{ name: "notiz", label: t(pflicht ? "anforderung.begruendung" : "anforderung.notiz_optional"), typ: "textfeld" }],
-      speichernText: t(`ausnahme.aktion.${aktion}`),
+      felder: [{ name: "notiz", label: t(`ausnahme.dialog.${aktion === "freigeben" ? art : aktion}.label`, { name: a.antragsteller }), typ: "textfeld",
+        pflicht, hilfe: t(`ausnahme.dialog.${aktion === "freigeben" ? art : aktion}.hilfe`, { name: a.antragsteller, weiter: naechste?.name || "" }) }],
+      speichernText: t(`ausnahme.dialog.${aktion === "freigeben" ? art : aktion}.knopf`),
       speichern: (w) => {
         if (pflicht && !w.notiz.trim()) throw new Error(t("fehler.notiz_fehlt"));
         return api(`ausnahmen/${a.id}/entscheidung`, { methode: "POST", daten: { aktion, notiz: w.notiz } });
@@ -319,13 +323,21 @@ async function hinzuziehenDialog(a, neu) {
   }
 }
 
-async function uebermittelnDialog(a) {
-  const felder = a.status === "rueckfrage" ? [{ name: "notiz", label: t("anforderung.antwort"), typ: "textfeld" }] : [];
+/** antwort: aus dem Editor schon ausgefüllt – sonst fragt der Dialog danach (Pflicht nach einer Rückfrage) */
+async function uebermittelnDialog(a, antwort = null) {
+  const rueckfrage = a.status === "rueckfrage" ? [...a.verlauf].reverse().find((v) => v.aktion === "rueckfrage") : null;
+  const fragender = rueckfrage ? rueckfrage.im_namen_von || rueckfrage.benutzer : "";
+  const felder = rueckfrage && !antwort
+    ? [{ name: "notiz", label: t("anforderung.deine_antwort", { name: fragender }), typ: "textfeld", pflicht: true }] : [];
   const r = await formularDialog({
     titel: t(a.status === "rueckfrage" ? "aktion.erneut_uebermitteln" : "aktion.uebermitteln"),
     felder: [{ typ: "element", name: "_", lesen: () => null, element: h("p", t("ausnahme.uebermitteln_frage", { summe: geld(a.summe) })) }, ...felder],
     speichernText: t("aktion.uebermitteln"),
-    speichern: (w) => api(`ausnahmen/${a.id}/uebermitteln`, { methode: "POST", daten: { notiz: w.notiz || "" } }),
+    speichern: (w) => {
+      const notiz = antwort || w.notiz || "";
+      if (rueckfrage && !notiz.trim()) throw new Error(t("fehler.antwort_fehlt"));
+      return api(`ausnahmen/${a.id}/uebermitteln`, { methode: "POST", daten: { notiz } });
+    },
   });
   if (r && r.id) {
     zustand.zaehler?.();
@@ -435,6 +447,10 @@ async function zeigeEditor(wurzel, a) {
   const ich = zustand.ich;
   const [kostenstellen, stellen] = await Promise.all([api("kostenstellen"), api("fachstellen")]);
   const auswahl = new Set(a?.auswahl || []);
+  // Nach einer Rückfrage: die Antwort gehört direkt unter die Frage
+  const rueckfrage = a?.status === "rueckfrage" ? [...a.verlauf].reverse().find((v) => v.aktion === "rueckfrage") : null;
+  const fragender = rueckfrage ? rueckfrage.im_namen_von || rueckfrage.benutzer : "";
+  const antwortFeld = rueckfrage ? h("textarea", { rows: 3, maxLength: 2000, placeholder: t("anforderung.antwort_beispiel") }) : null;
   const feld = (name, el, pflicht = false, hilfe = null) => h(`label.feld${pflicht ? ".pflicht" : ""}`, h("span", t(`ausnahme.feld.${name}`)), el, hilfe ? h("small", hilfe) : null);
   const e = {
     titel: h("input", { value: a?.titel || "", maxLength: 200, placeholder: t("ausnahme.beispiel.titel") }),
@@ -548,6 +564,10 @@ async function zeigeEditor(wurzel, a) {
     pruefen("menge", !(d.menge > 0), e.menge);
     pruefen("einzelpreis", !(d.einzelpreis > 0), e.einzelpreis);
     pruefen("begruendung", !d.begruendung, e.begruendung);
+    if (antwortFeld) {
+      antwortFeld.classList.toggle("fehlt", !antwortFeld.value.trim());
+      if (!antwortFeld.value.trim()) fehlt.unshift(t("editor.deine_antwort_kurz"));
+    }
     return fehlt;
   }
 
@@ -574,19 +594,20 @@ async function zeigeEditor(wurzel, a) {
       }));
   }
 
-  const rueckfrage = a?.status === "rueckfrage" ? [...a.verlauf].reverse().find((v) => v.aktion === "rueckfrage") : null;
   leeren(wurzel,
     h("div.seitenkopf", h("div", h("h1", a ? `${aaNummer(a.id)} ${t("editor.bearbeiten")}` : t("ausnahme.neu")),
       h("p.untertitel", t("ausnahme.editor_hilfe")))),
-    rueckfrage ? h("div.warnung", h("strong", t("ausnahme.rueckfrage_von", { name: rueckfrage.im_namen_von || rueckfrage.benutzer, station: rueckfrage.station })),
-      h("p.notiz", rueckfrage.notiz)) : null,
+    rueckfrage ? h("div.warnung.rueckfrage-box",
+      h("strong", t("ausnahme.rueckfrage_von", { name: fragender, station: rueckfrage.station })), h("p.notiz", rueckfrage.notiz),
+      h("p.hinweis", t("ausnahme.rueckfrage_hilfe", { name: fragender })),
+      h("label.feld.pflicht", h("span", t("anforderung.deine_antwort", { name: fragender })), antwortFeld)) : null,
     h("div.box", h("h2", t("ausnahme.schritt.was")),
       feld("titel", e.titel, true), feld("beschreibung", e.beschreibung),
       h("div.raster", feld("bereich", e.bereich), h("div", feld("kostenstelle_id", e.kostenstelle_id, true), budgetHinweis(e.kostenstelle_id)),
         feld("wunschtermin", e.wunschtermin, false, t("ausnahme.wunschtermin_hilfe")))),
     h("div.box", h("h2", t("ausnahme.schritt.kosten")),
       h("div.raster", feld("menge", e.menge, true), feld("einzelpreis", e.einzelpreis, true),
-        feld("laufende_kosten", e.laufende_kosten, false, t("ausnahme.laufende_kosten_hilfe")), feld("lieferant", e.lieferant),
+        feld("laufende_kosten", e.laufende_kosten, false, t("ausnahme.laufende_kosten_hilfe")), feld("lieferant", e.lieferant, false, t("ausnahme.lieferant_hilfe")),
         feld("sachkonto", e.sachkonto, false, t("ausnahme.sachkonto_hilfe"))),
       summeEl,
       h("h3", t("angebot.titel")), regelEl, angebotBox, feld("angebot_verzicht", e.angebot_verzicht)),
@@ -611,7 +632,7 @@ async function zeigeEditor(wurzel, a) {
           }
           try {
             const id = await speichern();
-            const r = await uebermittelnDialog(await api(`ausnahmen/${id}`));
+            const r = await uebermittelnDialog(await api(`ausnahmen/${id}`), antwortFeld ? antwortFeld.value.trim() : null);
             if (r) location.hash = `#/ausnahme/${id}`;
           } catch (err) {
             fehlerEl.textContent = err.message;

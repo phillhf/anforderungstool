@@ -122,18 +122,20 @@
     "bei_ausfuehrung": "Ausführung: {katalog}",
     "noch_uebermitteln": "noch nicht übermittelt",
     "du_bist_dran": "Du bist dran",
-    "wartet": "wartet"
+    "wartet": "wartet",
+    "frage_beantworten": "Du bist dran: Frage beantworten",
+    "frage_offen": "Frage an {name} offen"
   },
   "anforderung": {
     "angaben": "Angaben",
     "positionen": "Produkte",
     "verlauf": "Verlauf",
-    "rueckfrage_text": "Es gibt eine Rückfrage (siehe Verlauf). Bitte ändere die Anforderung und übermittle sie erneut.",
+    "rueckfrage_text": "Es gibt eine Rückfrage (siehe Verlauf). Klicke auf „Bearbeiten“, ändere die Anforderung bei Bedarf und schreibe deine Antwort. Danach geht sie erneut in die Genehmigung.",
     "loeschen_frage": "Diesen Entwurf löschen?",
     "du_vertrittst": "Du entscheidest in Vertretung für {name}.",
     "grenze_reicht": "Die Summe liegt innerhalb der Freigabegrenze ({grenze}). Mit „Genehmigen“ ist die Anforderung endgültig genehmigt.",
     "grenze_reicht_nicht": "Die Summe liegt über der Freigabegrenze ({grenze}). Mit „Befürworten“ geht die Anforderung weiter an {name}.",
-    "erledigen_text": "Die Anforderung ist genehmigt. Melde sie nach der Ausführung als erledigt.",
+    "erledigen_text": "Die Anforderung ist genehmigt. Melde sie nach der Ausführung als erledigt. Ist etwas unklar, stell unten unter „Notiz an die Beteiligten“ eine Frage.",
     "begruendung": "Begründung (Pflicht)",
     "notiz_optional": "Notiz (optional)",
     "antwort": "Antwort auf die Rückfrage (optional)",
@@ -145,10 +147,63 @@
       "befuerwortet": "Befürwortet und an die nächste Stelle weitergegeben.",
       "ablehnen": "Abgelehnt.",
       "rueckfrage": "Rückfrage an den Antragsteller geschickt.",
-      "erledigt": "Als erledigt gemeldet."
+      "erledigt": "Als erledigt gemeldet.",
+      "frage": "Frage gesendet. Die Anforderung bleibt genehmigt.",
+      "notiz": "Notiz gesendet.",
+      "antwort": "Antwort gesendet.",
+      "zurueckgeholt": "Zurückgeholt. Die Anforderung ist wieder ein Entwurf."
     },
     "entwurf_text": "Dieser Entwurf ist noch nicht übermittelt. Erst nach dem Übermitteln geht er in die Genehmigung.",
-    "grenze_reicht_nicht_ende": "Die Summe liegt über der Freigabegrenze ({grenze}), und über dieser Stelle ist niemand eingetragen, der weiter entscheiden kann. Bitte die Verwaltung informieren, eine Rückfrage stellen oder ablehnen."
+    "grenze_reicht_nicht_ende": "Die Summe liegt über der Freigabegrenze ({grenze}), und über dieser Stelle ist niemand eingetragen, der weiter entscheiden kann. Bitte die Verwaltung informieren, eine Rückfrage stellen oder ablehnen.",
+    "notiz_titel": "Notiz an die Beteiligten",
+    "notiz_hilfe": "Für Hinweise an alle, die mit dieser Anforderung zu tun haben. Die Notiz steht im Verlauf, und alle Beteiligten bekommen eine E-Mail.",
+    "notiz_hilfe_ausfuehrung": "Etwas ist unklar oder geht nicht wie bestellt? Stell {name} eine Frage – die Anforderung bleibt genehmigt, und {name} sieht die Frage ganz oben auf der Übersicht. Für reine Hinweise (z. B. „nur teilweise geliefert“) reicht eine Notiz.",
+    "notiz_beispiel": "z. B. „Bitte ins Fach Station 3 legen“ oder „Kuchen wird erst um 15 Uhr geliefert“",
+    "notiz_senden": "Notiz senden",
+    "frage_senden": "Als Frage an {name} senden",
+    "frage_von": "Frage von {name}:",
+    "deine_antwort": "Deine Antwort an {name}",
+    "antwort_beispiel": "z. B. „Ja, 1 Pack reicht – habe die Menge geändert.“",
+    "antwort_senden": "Antwort senden",
+    "frage_wartet": "Deine Frage an {name} ist noch offen. Du kannst trotzdem schon „Erledigt“ melden.",
+    "zurueckholen_text": {
+      "genehmigung": "Liegt zur Genehmigung bei {name}. Wenn du dich vertan hast, kannst du die Anforderung zurückholen, ändern oder löschen.",
+      "rueckfrage": "Es gibt eine Rückfrage (siehe Verlauf). Klicke auf „Bearbeiten“, ändere die Anforderung bei Bedarf und schreibe deine Antwort.",
+      "genehmigt": "Genehmigt – wartet auf die Ausführung ({katalog}). Brauchst du sie nicht mehr, kannst du sie zurückholen."
+    },
+    "zurueckholen_frage": "Die Anforderung wird wieder zum Entwurf. Du kannst sie dann ändern oder löschen. Zum erneuten Übermitteln muss sie neu genehmigt werden. Wer gerade dran ist, bekommt eine E-Mail.",
+    "dialog": {
+      "genehmigen": {
+        "label": "Notiz für {name} und die Ausführung (optional)",
+        "hilfe": "Steht im Verlauf und in der E-Mail, z. B. „bitte ins Fach legen“.",
+        "knopf": "Genehmigen"
+      },
+      "befuerworten": {
+        "label": "Notiz für alle Beteiligten (optional)",
+        "hilfe": "Steht im Verlauf. Die Anforderung geht danach an die nächste Person in der Kette.",
+        "knopf": "Befürworten"
+      },
+      "rueckfrage": {
+        "label": "Deine Frage an {name}",
+        "hilfe": "{name} bekommt eine E-Mail, kann die Anforderung ändern und schickt sie mit einer Antwort an dich zurück. Du siehst dann, was geändert wurde.",
+        "knopf": "Rückfrage senden"
+      },
+      "ablehnen": {
+        "label": "Begründung für {name}",
+        "hilfe": "Die Anforderung ist danach beendet. {name} bekommt die Begründung per E-Mail.",
+        "knopf": "Ablehnen"
+      },
+      "erledigen": {
+        "label": "Notiz für {name} (optional)",
+        "hilfe": "z. B. was geliefert wurde oder wo es steht.",
+        "knopf": "Erledigt"
+      },
+      "zurueckholen": {
+        "label": "Grund (optional)",
+        "hilfe": "",
+        "knopf": "Zurückholen"
+      }
+    }
   },
   "aktion": {
     "bearbeiten": "Bearbeiten",
@@ -158,7 +213,8 @@
     "befuerworten": "Befürworten",
     "ablehnen": "Ablehnen",
     "rueckfrage": "Rückfrage",
-    "erledigen": "Erledigt"
+    "erledigen": "Erledigt",
+    "zurueckholen": "Zurückholen"
   },
   "verlauf": {
     "uebermittelt": "Übermittelt",
@@ -180,7 +236,15 @@
     "danach_endgueltig": "Danach: {name} (entscheidet endgültig)",
     "danach_ausfuehrung": "Danach: Ausführung ({katalog})",
     "danach_neu": "Danach: Genehmigung beginnt von vorn",
-    "weg_endet": "Danach ist niemand eingetragen, der so viel genehmigen darf. Bitte die Verwaltung informieren."
+    "weg_endet": "Danach ist niemand eingetragen, der so viel genehmigen darf. Bitte die Verwaltung informieren.",
+    "geaendert": "Geändert:",
+    "wartet_antwort": "Wartet auf die Antwort von {name} (Frage von {von})",
+    "wartet_ausfuehrung_verwaltung": "Wartet auf die Ausführung ({katalog}) – erledigt meldet die Verwaltung",
+    "danach_verwaltung": "Danach: Ausführung ({katalog}), erledigt meldet die Verwaltung",
+    "frage": "Frage zur Ausführung",
+    "antwort": "Antwort",
+    "notiz": "Notiz",
+    "zurueckgeholt": "Zurückgeholt (wieder Entwurf)"
   },
   "editor": {
     "neu": "Neue Anforderung",
@@ -201,7 +265,14 @@
     "rueckfrage_von": "Rückfrage von {name}:",
     "weg": "Nach dem Übermitteln geht die Anforderung an:",
     "weg_selbst": "Liegt innerhalb deiner Freigabegrenze: Die Anforderung ist mit dem Übermitteln genehmigt.",
-    "weg_keiner": "Für diese Summe ist in deiner Kette niemand eingetragen, der sie genehmigen darf. Bitte wende dich an die Verwaltung."
+    "weg_keiner": "Für diese Summe ist in deiner Kette niemand eingetragen, der sie genehmigen darf. Bitte wende dich an die Verwaltung.",
+    "termin_hilfe": "Wann wird es gebraucht bzw. wann findet es statt?",
+    "uhrzeit_hilfe": "Falls zu einer bestimmten Uhrzeit",
+    "ort_hilfe": "Wohin soll es geliefert werden?",
+    "bemerkung_hilfe": "Lesen der Genehmiger und die Ausführenden.",
+    "bemerkung_beispiel": "z. B. Allergien, vegetarisch, Lieferung bitte an den Hintereingang …",
+    "rueckfrage_hilfe": "Ändere die Anforderung unten bei Bedarf und schreib {name} hier deine Antwort. Mit „Erneut übermitteln“ geht beides zurück – {name} sieht, was du geändert hast.",
+    "deine_antwort_kurz": "deine Antwort auf die Rückfrage"
   },
   "katalog": {
     "titel": "Kataloge",
@@ -285,7 +356,9 @@
     "aktiv": "Konto aktiv",
     "fuehrt_aus": "führt aus: {name}",
     "pflegt": "pflegt: {name}",
-    "loeschen_frage": "{name} löschen? Wer schon Anforderungen gestellt oder entschieden hat, kann nur deaktiviert werden."
+    "loeschen_frage": "{name} löschen? Wer schon Anforderungen gestellt oder entschieden hat, kann nur deaktiviert werden.",
+    "fachstelle": "Fachstelle: {name}",
+    "spalte_zustaendig": "Kataloge und Fachstellen"
   },
   "recht": {
     "verwalten": "Verwalten (Admin)",
@@ -432,7 +505,8 @@
       "neue_aufgabe": "An den Genehmiger (und seine Vertretung), wenn eine Anforderung auf ihn wartet",
       "entscheidung": "An den Antragsteller bei Genehmigung, Ablehnung oder Rückfrage",
       "genehmigt": "An den Katalog und die Ausführenden, wenn eine Anforderung genehmigt ist",
-      "erledigt": "An den Antragsteller, wenn die Anforderung erledigt ist"
+      "erledigt": "An den Antragsteller, wenn die Anforderung erledigt ist",
+      "notiz": "An alle Beteiligten bei Notizen, Fragen der Ausführenden und Antworten"
     },
     "verlauf": "Zuletzt verschickt",
     "verlauf_leer": "Noch keine E-Mails.",
@@ -543,7 +617,9 @@
     "katalog_art": "Unbekannte Art des Katalogs.",
     "punchout_protokoll": "Bitte OCI oder cXML wählen.",
     "punchout_url": "Die Shop-Adresse muss mit http:// oder https:// beginnen.",
-    "kein_punchout": "Dieser Katalog ist kein Punchout-Shop (oder nicht aktiv)."
+    "kein_punchout": "Dieser Katalog ist kein Punchout-Shop (oder nicht aktiv).",
+    "antwort_fehlt": "Bitte schreib eine Antwort auf die Rückfrage.",
+    "nicht_zurueckholbar": "Die Anforderung kann in diesem Zustand nicht mehr zurückgeholt werden."
   },
   "start": {
     "titel": "Hallo {name}",
@@ -553,10 +629,10 @@
     "nichts_text": "Du bekommst eine E-Mail, sobald etwas auf dich wartet. Eine neue Anforderung stellst du über den Knopf oben rechts.",
     "nichts_text_ohne_katalog": "Du bekommst eine E-Mail, sobald etwas auf dich wartet.",
     "rueckfragen": "Rückfrage an dich",
-    "rueckfragen_hilfe": "Bitte beantworten: Anforderung ändern oder ergänzen und erneut übermitteln.",
+    "rueckfragen_hilfe": "Hier wartet jemand auf deine Antwort – erst dann geht es weiter.",
     "frage_von": "Frage von {name}",
     "frage_von_vertretung": "Frage von {name} in Vertretung für {fuer}",
-    "beantworten": "Bearbeiten",
+    "beantworten": "Beantworten",
     "genehmigen": "Zu genehmigen",
     "genehmigen_hilfe": "Diese Anforderungen warten auf deine Entscheidung. Die älteste steht oben.",
     "fuer": "Vertretung für {name}",
@@ -576,7 +652,8 @@
       "mail_fehlt": "Der E-Mail-Versand ist noch nicht eingerichtet. Niemand bekommt Benachrichtigungen.",
       "mail_fehler": "{n} E-Mails konnten nicht verschickt werden.",
       "adresse_fehlt": "Die Adresse des Tools fehlt. Die E-Mails enthalten deshalb keinen Link.",
-      "hierarchie": "Die Hierarchie hat {n} offene Hinweise."
+      "hierarchie": "Die Hierarchie hat {n} offene Hinweise.",
+      "ohne_ausfuehrende": "Niemand ist für die Ausführung eingetragen: {kataloge}. Genehmigte Anforderungen daraus meldest du als Verwaltung erledigt – oder trage unter „Kataloge“ jemanden ein."
     },
     "offen_eins": "Es wartet 1 Aufgabe auf dich.",
     "pruefen": "Ausnahmeanträge zu prüfen",
@@ -585,7 +662,16 @@
     "bestellen": "Zu bestellen",
     "bestellen_hilfe": "Von allen Stellen freigegeben. Bitte bestellen und den Stand im Tool melden.",
     "alle_ausnahmen": "Meine Ausnahmeanträge →",
-    "zur_bestellung": "Zur Bestellliste →"
+    "zur_bestellung": "Zur Bestellliste →",
+    "welcher_antrag": "Anforderung = Produkte aus einem Katalog (z. B. Cafeteria, Büromaterial). Ausnahmeantrag = alles, was in keinem Katalog steht.",
+    "welcher_antrag_ohne_katalog": "Ausnahmeantrag = für alles, was in keinem Katalog steht (z. B. Möbel, Geräte, Software).",
+    "antworten": "Antworten",
+    "zurueck_nach_rueckfrage": "zurück nach Rückfrage",
+    "antwort": "Antwort:",
+    "frage_offen": "Frage offen",
+    "oeffnen": "Öffnen",
+    "unterwegs": "Bestellt – Lieferung offen",
+    "unterwegs_hilfe": "Keine Aufgabe, nur zum Im-Blick-Behalten. Bitte „Geliefert“ melden, sobald die Ware da ist."
   },
   "zeit": {
     "seit_heute": "seit heute",
@@ -782,7 +868,33 @@
     },
     "wunschtermin_hilfe": "Bis wann wird es gebraucht? Optional.",
     "sachkonto_hilfe": "Falls bekannt – sonst trägt es der Einkauf bei der Bestellung ein.",
-    "bis": "bis {datum}"
+    "bis": "bis {datum}",
+    "als_vorgesetzter": "als Vorgesetzte(r)",
+    "fuer_fachstelle": "für Fachstelle {station}",
+    "rueckfrage_hilfe": "Ändere den Antrag unten bei Bedarf, häng z. B. ein Angebot an und schreib {name} hier deine Antwort. Mit „Erneut übermitteln“ geht es bei {name} weiter – dort ist zu sehen, was du geändert hast.",
+    "lieferant_hilfe": "Mehrere Angebote? Dann unten bei „Vergleichsangebote“ eintragen und das gewählte markieren.",
+    "dialog": {
+      "freigeben": {
+        "label": "Notiz (optional)",
+        "hilfe": "Steht im Verlauf. Der Antrag geht danach an {weiter}.",
+        "knopf": "Freigeben"
+      },
+      "freigeben_ende": {
+        "label": "Notiz für {name} und den Einkauf (optional)",
+        "hilfe": "Das ist die letzte Station: Der Antrag ist danach freigegeben und kann bestellt werden.",
+        "knopf": "Freigeben"
+      },
+      "rueckfrage": {
+        "label": "Deine Frage an {name}",
+        "hilfe": "{name} bekommt eine E-Mail, kann den Antrag ändern und schickt ihn mit einer Antwort zurück. Danach geht es bei dir weiter, und du siehst, was geändert wurde.",
+        "knopf": "Rückfrage senden"
+      },
+      "ablehnen": {
+        "label": "Begründung für {name}",
+        "hilfe": "Der Antrag ist danach beendet. {name} bekommt die Begründung per E-Mail.",
+        "knopf": "Ablehnen"
+      }
+    }
   },
   "fachstelle": {
     "titel": "Fachstellen",

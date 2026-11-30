@@ -256,11 +256,19 @@ MIGRATIONEN: list[str] = [
         erstellt       TEXT NOT NULL DEFAULT (datetime('now'))
     )
     """,
+    # 6 – Bedienbarkeit: Stand zur Rückfrage (für „was wurde geändert“), offene Frage der Ausführenden, Änderungen im Verlauf
+    """
+    ALTER TABLE anforderungen ADD COLUMN stand_rueckfrage TEXT;
+    ALTER TABLE anforderungen ADD COLUMN frage_von INTEGER REFERENCES benutzer(id) ON DELETE SET NULL;
+    ALTER TABLE verlauf ADD COLUMN aenderungen TEXT NOT NULL DEFAULT '';
+    ALTER TABLE ausnahmen ADD COLUMN stand_rueckfrage TEXT;
+    ALTER TABLE ausnahme_verlauf ADD COLUMN aenderungen TEXT NOT NULL DEFAULT ''
+    """,
 ]
 
 STANDARD_EINSTELLUNGEN = {
     "adresse": "",
-    "mail_ereignisse": {"neue_aufgabe": True, "entscheidung": True, "genehmigt": True, "erledigt": True},
+    "mail_ereignisse": {"neue_aufgabe": True, "entscheidung": True, "genehmigt": True, "erledigt": True, "notiz": True},
 }
 
 

@@ -60,7 +60,7 @@ def test_ablehnen_braucht_begruendung(app, haus):
     r = chef.post(f"/api/anforderungen/{aid}/entscheidung", json={"aktion": "ablehnen"})
     assert r.status_code == 400 and r.json()["detail"]["code"] == "notiz_fehlt"
     a = chef.post(f"/api/anforderungen/{aid}/entscheidung", json={"aktion": "ablehnen", "notiz": "zu teuer"}).json()
-    assert a["status"] == "abgelehnt" and a["aktionen"] == []
+    assert a["status"] == "abgelehnt" and a["aktionen"] == ["notiz"]  # nur noch Notizen
 
 
 def test_rueckfrage_und_neustart_der_kette(app, haus):
@@ -77,7 +77,10 @@ def test_rueckfrage_und_neustart_der_kette(app, haus):
         "katalog_id": haus["kat"], "kostenstelle_id": haus["ks"], "anlass": "Sommerfest", "datum": "2026-12-10", "ort": "Raum 2",
         "positionen": [{"produkt_id": haus["broetchen"], "menge": 60}]})
     assert r.status_code == 200, r.text
+    r = ich.post(f"/api/anforderungen/{aid}/uebermitteln", json={})  # ohne Antwort geht es nicht
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "antwort_fehlt"
     a = ich.post(f"/api/anforderungen/{aid}/uebermitteln", json={"notiz": "auf 60 reduziert"}).json()
+    assert "→ 60" in a["verlauf"][-1]["aenderungen"], a["verlauf"][-1]  # Genehmiger sieht, was sich geändert hat
     assert a["status"] == "genehmigung" and a["bearbeiter"] == "Chef" and a["summe"] == 66.0
     assert a["verlauf"][-1]["aktion"] == "erneut_uebermittelt" and a["verlauf"][-1]["notiz"] == "auf 60 reduziert"
     a = chef.post(f"/api/anforderungen/{aid}/entscheidung", json={"aktion": "genehmigen"}).json()

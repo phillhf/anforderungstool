@@ -2,6 +2,7 @@
 
 import { aaNummer, schritt } from "./ausnahmen.js";
 import { api, darf, datumText, geld, h, leeren, nummer, seitMarke, statusMarke, t, terminMarke, zustand } from "./basis.js";
+import { aenderungenListe } from "./anforderungen.js";
 
 const MAX = 8; // je Kachel; der Rest ist über „alle anzeigen“ erreichbar
 
@@ -14,9 +15,12 @@ export async function zeigeStart(wurzel) {
   const kopf = h("div.seitenkopf",
     h("div", h("h1", t("start.titel", { name: ich.anzeigename })),
       h("p.untertitel", offenZahl === 1 ? t("start.offen_eins") : offenZahl ? t("start.offen", { n: offenZahl }) : t("start.nichts_offen"))),
-    h("div.knopfreihe",
-      ich.kataloge.length ? h("a.knopf", { href: "#/anforderung/neu" }, t("liste.neu")) : null,
-      h("a.knopf.rand", { href: "#/ausnahme/neu" }, `+ ${t("ausnahme.neu")}`)));
+    h("div.neu-knoepfe",
+      h("div.knopfreihe",
+        ich.kataloge.length ? h("a.knopf", { href: "#/anforderung/neu" }, t("liste.neu")) : null,
+        h("a.knopf.rand", { href: "#/ausnahme/neu" }, `+ ${t("ausnahme.neu")}`)),
+      // Welcher Knopf wofür? Ohne Katalog gibt es nur den Ausnahmeantrag.
+      h("small.gedimmt", t(ich.kataloge.length ? "start.welcher_antrag" : "start.welcher_antrag_ohne_katalog"))));
 
   const kacheln = [
     rueckfragen(a.rueckfragen, aa.rueckfragen),
@@ -24,6 +28,7 @@ export async function zeigeStart(wurzel) {
     pruefen(aa.pruefen),
     ausfuehren(a.ausfuehren),
     bestellen(aa.bestellen),
+    unterwegs(aa.unterwegs || []),
     entwuerfe(a.entwuerfe, aa.entwuerfe),
   ].filter(Boolean);
 
@@ -57,7 +62,9 @@ function zeile(href, haupt, neben, rechts) {
 
 function rueckfragen(liste, ausnahmen) {
   const alle = [
-    ...liste.map((r) => ({ ...r, href: `#/anforderung/${r.id}/bearbeiten`, titel: `${nummer(r.id)} · ${r.anlass || t("liste.ohne_anlass")}` })),
+    // „frage“ = Frage der Ausführenden zu einer genehmigten Anforderung: beantworten in der Ansicht
+    ...liste.map((r) => ({ ...r, href: r.art === "frage" ? `#/anforderung/${r.id}` : `#/anforderung/${r.id}/bearbeiten`,
+      titel: `${nummer(r.id)} · ${r.anlass || t("liste.ohne_anlass")}` })),
     ...ausnahmen.map((r) => ({ ...r, href: `#/ausnahme/${r.id}/bearbeiten`, titel: `${aaNummer(r.id)} · ${r.titel || t("liste.ohne_anlass")}` })),
   ];
   if (!alle.length) return null;
@@ -68,7 +75,7 @@ function rueckfragen(liste, ausnahmen) {
         h("small", r.im_namen_von ? t("start.frage_von_vertretung", { name: r.von, fuer: r.im_namen_von }) : t("start.frage_von", { name: r.von }),
           r.station ? ` (${r.station})` : "", " · ", seitMarke(r.seit)),
         r.notiz ? h("p.notiz", r.notiz) : null),
-      h("div.aufgabe-rechts", h("span.knopf.klein", t("start.beantworten")))))),
+      h("div.aufgabe-rechts", h("span.knopf.klein", t(r.art === "frage" ? "start.antworten" : "start.beantworten")))))),
     alle.length > MAX ? { href: "#/anforderungen", text: t("start.alle_anzeigen") } : null);
 }
 
@@ -77,7 +84,8 @@ function pruefen(liste) {
   return kachel("gelb", t("start.pruefen"), liste.length, t("start.pruefen_hilfe"),
     liste.slice(0, MAX).map((z) => zeile(`#/ausnahme/${z.id}`,
       `${aaNummer(z.id)} · ${z.titel || t("liste.ohne_anlass")}`,
-      [z.antragsteller, " · ", t("ausnahme.als", { station: z.station }), " · ", seitMarke(z.seit),
+      [z.antragsteller, " · ", z.station_art === "vorgesetzter" ? t("ausnahme.als_vorgesetzter") : t("ausnahme.fuer_fachstelle", { station: z.station }),
+        " · ", seitMarke(z.seit),
         z.vertretung_fuer ? h("span.marke-klein.gelb", t("start.fuer", { name: z.vertretung_fuer })) : null],
       [h("span.betrag", geld(z.summe)), h("span.knopf.klein.gruen", t("start.pruefen_knopf"))])),
     liste.length > MAX ? { href: "#/ausnahmen/pruefen", text: t("start.alle_anzeigen") } : null);
@@ -93,13 +101,33 @@ function bestellen(liste) {
     { href: "#/ausnahmen/bestellung", text: liste.length > MAX ? t("start.alle_anzeigen") : t("start.zur_bestellung") });
 }
 
+/** Bestellt, Lieferung steht noch aus – keine Aufgabe, aber der Einkauf soll es im Blick haben */
+function unterwegs(liste) {
+  if (!liste.length) return null;
+  return kachel("grau", t("start.unterwegs"), liste.length, t("start.unterwegs_hilfe"),
+    liste.slice(0, MAX).map((z) => zeile(`#/ausnahme/${z.id}`,
+      [`${aaNummer(z.id)} · ${z.titel || t("liste.ohne_anlass")}`, z.wunschtermin ? terminMarke(z.wunschtermin) : null],
+      [z.antragsteller, " · ", z.bestellnummer ? `${t("ausnahme.feld.bestellnummer")} ${z.bestellnummer}` : t("status.bestellt"), " ", seitMarke(z.seit)],
+      [h("span.betrag", geld(z.summe)), h("span.knopf.klein", t("ausnahme.melden.geliefert"))])),
+    { href: "#/ausnahmen/bestellung", text: liste.length > MAX ? t("start.alle_anzeigen") : t("start.zur_bestellung") });
+}
+
 function genehmigen(liste) {
   if (!liste.length) return null;
   return kachel("gelb", t("start.genehmigen"), liste.length, t("start.genehmigen_hilfe"),
-    liste.slice(0, MAX).map((z) => zeile(`#/anforderung/${z.id}`,
-      `${nummer(z.id)} · ${z.anlass || t("liste.ohne_anlass")}`,
-      [z.antragsteller, " · ", seitMarke(z.seit), z.vertretung ? h("span.marke-klein.gelb", t("start.fuer", { name: z.bearbeiter })) : null],
-      [h("span.betrag", geld(z.summe)), h("span.knopf.klein.gruen", t(z.endgueltig ? "aktion.genehmigen" : "aktion.befuerworten"))])),
+    liste.slice(0, MAX).map((z) => {
+      // Kommt nach einer Rückfrage zurück: Antwort und Änderungen gleich hier zeigen
+      const zurueck = z.letzte_aktion === "erneut_uebermittelt";
+      return h("li", h("a.aufgabe", { href: `#/anforderung/${z.id}` },
+        h("div.aufgabe-text",
+          h("strong", `${nummer(z.id)} · ${z.anlass || t("liste.ohne_anlass")}`,
+            zurueck ? h("span.marke-klein.gelb", t("start.zurueck_nach_rueckfrage")) : null),
+          h("small", z.antragsteller, " · ", seitMarke(z.seit), z.vertretung ? h("span.marke-klein.gelb", t("start.fuer", { name: z.bearbeiter })) : null),
+          zurueck && z.letzte_notiz ? h("p.notiz.antwort", h("strong", t("start.antwort")), " ", z.letzte_notiz) : null,
+          zurueck ? aenderungenListe(z.letzte_aenderungen) : null),
+        h("div.aufgabe-rechts", h("span.betrag", geld(z.summe)),
+          h("span.knopf.klein.gruen", t(z.endgueltig ? "aktion.genehmigen" : "aktion.befuerworten")))));
+    }),
     liste.length > MAX ? { href: "#/genehmigen", text: t("start.alle_anzeigen") } : null);
 }
 
@@ -107,9 +135,10 @@ function ausfuehren(liste) {
   if (!liste.length) return null;
   return kachel("blau", t("start.ausfuehren"), liste.length, t("start.ausfuehren_hilfe"),
     liste.slice(0, MAX).map((z) => zeile(`#/anforderung/${z.id}`,
-      [`${nummer(z.id)} · ${z.anlass || t("liste.ohne_anlass")}`, terminMarke(z.datum)],
+      [`${nummer(z.id)} · ${z.anlass || t("liste.ohne_anlass")}`, terminMarke(z.datum),
+        z.frage_von_name ? h("span.marke-klein.gelb", t("start.frage_offen")) : null],
       `${z.datum ? datumText(z.datum) : "–"}${z.uhrzeit ? `, ${z.uhrzeit}` : ""} · ${z.ort || "–"} · ${z.katalog}`,
-      h("span.knopf.klein.gruen", t("aktion.erledigen")))),
+      h("span.knopf.klein.gruen", t("start.oeffnen")))),
     { href: "#/ausfuehren", text: liste.length > MAX ? t("start.alle_anzeigen") : t("start.zur_liste") });
 }
 
@@ -168,6 +197,7 @@ function verwaltung(v) {
     v.mail_fehler ? [t("start.admin.mail_fehler", { n: v.mail_fehler }), "#/einstellungen/email"] : null,
     v.adresse_fehlt ? [t("start.admin.adresse_fehlt"), "#/einstellungen"] : null,
     v.hierarchie ? [t("start.admin.hierarchie", { n: v.hierarchie }), "#/benutzer/hierarchie"] : null,
+    v.ohne_ausfuehrende?.length ? [t("start.admin.ohne_ausfuehrende", { kataloge: v.ohne_ausfuehrende.join(", ") }), "#/kataloge"] : null,
   ].filter(Boolean);
   if (!punkte.length) return null;
   return h("div.warnung", h("strong", t("start.admin.titel")),
