@@ -343,3 +343,85 @@ dd.gut { color: var(--gruen); font-weight: 600; }
 .punchout-start { text-align: center; padding: 20px 10px; border: 1px dashed var(--linie); border-radius: var(--radius); }
 .punchout-start p { color: var(--gedimmt); max-width: 520px; margin: 0 auto 14px; }
 .punchout-einstellungen { border-top: 1px solid var(--linie); margin-top: 6px; }
+
+/* ------------------------------------------------------------ 0.6.0: Handy und kleine Laptops */
+/* Menü „Mehr“: was auf schmalen Laptops nicht in die Leiste passt */
+.nav-mehr { position: relative; flex: 0 0 auto; }
+.nav-mehr > .knopf-flach { color: #dce9f3; padding: 7px 10px; font-size: 0.93rem; gap: 6px; }
+.nav-mehr > .knopf-flach:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.nav-mehr > .knopf-flach.aktiv { background: rgba(255, 255, 255, 0.18); color: #fff; }
+.nav-mehr .aufklapp { right: auto; left: 0; }
+.nav-mehr .aufklapp a { padding: 8px 10px; border-radius: 6px; color: var(--text); text-decoration: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; white-space: nowrap; }
+.nav-mehr .aufklapp a:hover { background: var(--hintergrund); }
+.nav-mehr .aufklapp a.aktiv { background: var(--blau-hell); color: var(--blau); font-weight: 500; }
+@media (max-width: 1250px) { .nav-mehr > .knopf-flach { padding: 7px; font-size: 0.88rem; } }
+@media (max-width: 900px) { .nav-mehr { display: none; } }
+
+/* Dialoge: Knöpfe bleiben unten sichtbar, auch wenn der Bildschirm niedrig ist und man scrollen muss */
+.dialog { max-height: calc(100dvh - 24px); overflow-y: auto; }
+.dialog-knoepfe { position: sticky; bottom: -22px; background: var(--flaeche); margin: 18px -22px -22px; padding: 12px 22px 22px; border-top: 1px solid #eef0f3; z-index: 1; }
+
+/* Kacheln dürfen auf sehr schmalen Handys nicht breiter als der Bildschirm werden */
+.kacheln { grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); }
+
+/* Touch-Geräte: größere Klickflächen, 16 px in Feldern (sonst zoomt das iPhone beim Antippen hinein) */
+@media (pointer: coarse) {
+  .knopf, .knopf-flach { min-height: 40px; }
+  .knopf.klein { min-height: 34px; }
+  input, select, textarea { font-size: 16px; }
+  input:not([type="checkbox"]):not([type="radio"]), select { min-height: 42px; }
+  input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; }
+  .aufklapp button, .nav-mehr .aufklapp a { padding: 12px 12px; }
+  .reiter a { padding: 10px 14px; }
+}
+
+/* Handy: Tabellen werden zu Karten – jede Zeile ein Block, jede Spalte mit ihrer Überschrift davor */
+@media (max-width: 700px) {
+  main { padding: 10px; }
+  .box { padding: 14px; margin-bottom: 14px; }
+  .dialog { padding: 16px; width: calc(100vw - 16px); max-width: none; }
+  .dialog.gross { width: calc(100vw - 16px); }
+  .dialog-knoepfe { bottom: -16px; margin: 14px -16px -16px; padding: 10px 16px 16px; }
+  .dialog-knoepfe .knopf, .dialog-knoepfe .knopf-flach { flex: 1 1 auto; justify-content: center; }
+  #meldungen { left: 10px; right: 10px; bottom: 10px; }
+  .meldung { max-width: none; }
+  .seitenkopf h1 { font-size: 1.2rem; }
+  .tabelle-rahmen { overflow-x: visible; }
+  .tabelle:not(.fest) > thead { display: none; }
+  .tabelle:not(.fest), .tabelle:not(.fest) > tbody, .tabelle:not(.fest) > tfoot, .tabelle:not(.fest) tr { display: block; width: 100%; }
+  .tabelle:not(.fest) tr { padding: 8px 2px; border-bottom: 1px solid var(--linie); }
+  .tabelle:not(.fest) > tbody > tr > *, .tabelle:not(.fest) > tfoot > tr > * {
+    display: flow-root; border: 0; padding: 3px 0; text-align: right; white-space: normal;
+  }
+  .tabelle:not(.fest) td[data-label]::before { content: attr(data-label); float: left; margin-right: 12px; color: var(--gedimmt); font-size: 0.85rem; font-weight: 400; line-height: 1.6; }
+  .tabelle:not(.fest) tr > :first-child { text-align: left; font-weight: 600; }
+  .tabelle:not(.fest) tr > :first-child::before { display: none; }
+  .tabelle:not(.fest) tr > td:empty { display: none; }
+  .tabelle:not(.fest) tfoot td { border-top: 0; }
+  .tabelle:not(.fest) tfoot tr { border-bottom: 0; border-top: 2px solid var(--linie); }
+  .tabelle:not(.fest) td.aktionen { padding-top: 6px; }
+  .tabelle tr.klickbar:hover td { background: none; }
+  .tabelle tr.klickbar:active { background: #f7f9fb; }
+  .tabelle .menge { width: 110px; }
+  .summe { padding-right: 2px; }
+}
+@media (max-width: 700px) {
+  .kopfdaten { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px 14px; }
+}
+#menue-knopf { gap: 4px; align-items: center; }
+#menue-knopf .zaehler { font-size: 0.72rem; }
+@media (max-width: 900px) {
+  #navigation { max-height: calc(100dvh - var(--kopf)); overflow-y: auto; }
+}
+/* Handy: Produktauswahl im Editor kompakt – links Name und Preis, rechts das Mengenfeld */
+@media (max-width: 700px) {
+  .tabelle.auswahl tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: center; }
+  .tabelle.auswahl > tbody > tr > * { padding: 1px 0; }
+  .tabelle.auswahl td::before { display: none; }
+  .tabelle.auswahl tr > :nth-child(1) { grid-column: 1; grid-row: 1; }
+  .tabelle.auswahl tr > :nth-child(2) { grid-column: 1; grid-row: 2; text-align: left; color: var(--gedimmt); font-size: 0.9rem; }
+  .tabelle.auswahl tr > :nth-child(3) { grid-column: 2; grid-row: 1 / span 2; }
+  .tabelle.auswahl tr > :nth-child(4) { grid-column: 2; grid-row: 3; font-size: 0.9rem; color: var(--gedimmt); }
+  .tabelle.auswahl tr > :nth-child(5) { grid-column: 1; grid-row: 3; text-align: left; }
+  .tabelle.auswahl tr > :nth-child(5) .knopf-flach { padding: 2px 8px; min-height: 0; }
+}

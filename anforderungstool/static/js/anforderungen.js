@@ -412,7 +412,7 @@ async function zeigeEditor(wurzel, a) {
     }
     leeren(produktBox,
       h("p.hinweis", t("punchout.editor_hilfe")),
-      h("div.tabelle-rahmen", h("table.tabelle",
+      h("div.tabelle-rahmen", h("table.tabelle.auswahl",
         h("thead", h("tr", h("th", t("feld.produkt")), h("th.betrag", t("feld.preis")), h("th.betrag", t("feld.menge")), h("th.betrag", t("feld.betrag")), h("th"))),
         h("tbody", shopPositionen.map((p) => {
           const betrag = h("td.betrag", geld(p.menge * p.preis));
@@ -453,7 +453,7 @@ async function zeigeEditor(wurzel, a) {
     leeren(
       produktBox,
       k.beschreibung ? h("p.hinweis", k.beschreibung) : null,
-      h("div.tabelle-rahmen", h("table.tabelle",
+      h("div.tabelle-rahmen", h("table.tabelle.auswahl",
         h("thead", h("tr", h("th", t("feld.produkt")), h("th.betrag", t("feld.preis")), h("th.betrag", t("feld.menge")), h("th.betrag", t("feld.betrag")))),
         h("tbody", produkte.map((p) => {
           const betrag = h("td.betrag", geld((mengen.get(p.id) || 0) * p.preis));

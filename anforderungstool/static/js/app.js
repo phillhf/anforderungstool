@@ -181,6 +181,61 @@ function kopfAufbauen() {
     nav.classList.toggle("offen");
   };
   document.addEventListener("click", () => nav.classList.remove("offen"));
+  // Menü „Mehr“: was auf schmalen Laptops nicht in die Leiste passt
+  const mehrListe = document.getElementById("nav-mehr-liste");
+  document.getElementById("nav-mehr-knopf").onclick = (e) => {
+    e.stopPropagation();
+    liste.hidden = true;
+    mehrListe.hidden = !mehrListe.hidden;
+  };
+  document.addEventListener("click", () => (mehrListe.hidden = true));
+  let wartet = false;
+  window.addEventListener("resize", () => {
+    if (wartet) return;
+    wartet = true;
+    requestAnimationFrame(() => {
+      wartet = false;
+      menuePassen();
+    });
+  });
+}
+
+/**
+ * Passen nicht alle Menüpunkte in die Leiste, wandern die hinteren in „Mehr ▾“.
+ * Die Zähler der versteckten Punkte stehen dann am Knopf, damit keine Aufgabe übersehen wird.
+ * Auf dem Handy (≤ 900 px) gibt es stattdessen das Klappmenü ☰.
+ */
+function menuePassen() {
+  const nav = document.getElementById("navigation");
+  const mehr = document.getElementById("nav-mehr");
+  const liste = document.getElementById("nav-mehr-liste");
+  const punkte = [...nav.querySelectorAll("a:not(.nav-update)")];
+  for (const a of punkte) a.hidden = false;
+  mehr.hidden = true;
+  leeren(liste);
+  if (matchMedia("(max-width: 900px)").matches || nav.scrollWidth <= nav.clientWidth + 1) return;
+  mehr.hidden = false;
+  const knopf = document.getElementById("nav-mehr-knopf");
+  const versteckt = [];
+  const beschriften = () => {
+    const zahl = versteckt.reduce((summe, a) => summe + Number(a.querySelector(".zaehler")?.textContent || 0), 0);
+    leeren(knopf, t("menue.mehr"), zahl ? h("span.zaehler", zahl) : null, " ▾");
+  };
+  // zweimal: der Zähler am Knopf kann ihn noch etwas breiter machen
+  for (let runde = 0; runde < 2; runde++) {
+    beschriften();
+    for (let i = punkte.length - 1 - versteckt.length; i > 0 && nav.scrollWidth > nav.clientWidth + 1; i--) {
+      punkte[i].hidden = true;
+      versteckt.unshift(punkte[i]);
+    }
+  }
+  beschriften();
+  for (const a of versteckt) {
+    const kopie = a.cloneNode(true);
+    kopie.hidden = false;
+    liste.append(kopie);
+  }
+  knopf.classList.toggle("aktiv", versteckt.some((a) => a.classList.contains("aktiv")));
 }
 
 function aktuelleSeite() {
@@ -206,7 +261,10 @@ function menueAufbauen() {
   const aa = ich.offen_ausnahmen;
   const offen = ich.offen.genehmigen + ich.offen.ausfuehren + ich.offen.rueckfragen + aa.pruefen + aa.rueckfragen + aa.bestellen;
   document.title = offen ? `(${offen}) ${t("app.name")}` : t("app.name");
+  // Handy: Zahl der offenen Aufgaben am Menüknopf ☰
+  leeren(document.getElementById("menue-knopf"), "☰", offen ? h("span.zaehler", offen) : null);
   hinweisleisteAufbauen();
+  menuePassen();
 }
 
 /** Leiste unter dem Kopf: laufende Vertretungen – damit klar ist, warum man fremde Anforderungen sieht */
@@ -237,6 +295,7 @@ async function updateHinweis() {
   nav.querySelector(".nav-update")?.remove();
   if (!u.verfuegbar) return;
   nav.append(h("a.nav-update", { href: "#/einstellungen/update" }, "⬆ " + t("update.nav", { version: u.neueste })));
+  menuePassen();
 }
 
 let aufraeumen = null;
@@ -265,5 +324,38 @@ function passwortAendern() {
     speichern: (w) => api("ich/passwort", { methode: "POST", daten: w }),
   }).then((r) => r && melden(t("passwort.geaendert")));
 }
+
+/**
+ * Auf dem Handy werden Tabellen zu Karten (siehe style.css). Damit man dort weiß, welcher Wert was ist,
+ * bekommt jede Zelle die Überschrift ihrer Spalte als data-label – für alle Tabellen, auch nachträglich gezeichnete.
+ */
+function tabellenBeschriften() {
+  for (const tabelle of document.querySelectorAll("table.tabelle")) {
+    const kopf = tabelle.tHead?.rows[tabelle.tHead.rows.length - 1];
+    if (!kopf) continue;
+    const titel = [];
+    for (const th of kopf.cells) for (let i = 0; i < th.colSpan; i++) titel.push(th.textContent.trim());
+    for (const teil of [...tabelle.tBodies, tabelle.tFoot].filter(Boolean)) {
+      for (const zeile of teil.rows) {
+        let spalte = 0;
+        for (const zelle of zeile.cells) {
+          const text = zelle.colSpan === 1 ? titel[spalte] : "";
+          if (text && zelle.dataset.label !== text) zelle.dataset.label = text;
+          else if (!text && zelle.hasAttribute("data-label")) zelle.removeAttribute("data-label");
+          spalte += zelle.colSpan;
+        }
+      }
+    }
+  }
+}
+let beschriftenGeplant = false;
+new MutationObserver(() => {
+  if (beschriftenGeplant) return;
+  beschriftenGeplant = true;
+  requestAnimationFrame(() => {
+    beschriftenGeplant = false;
+    tabellenBeschriften();
+  });
+}).observe(document.body, { childList: true, subtree: true });
 
 start();

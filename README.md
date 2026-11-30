@@ -36,6 +36,7 @@ Für alles, was in keinem Katalog steht, zum Beispiel 10 Bürostühle oder ein m
 - **Kopieren und Drucken/PDF** jeder Anforderung mit dem ganzen Verlauf.
 - **Sicherung:** einmal täglich automatisch.
 - **Update aus dem Tool:** unter *Einstellungen → Update*.
+- **Handy, Tablet und kleine Laptops:** Auf dem Handy werden Tabellen zu Karten, Knöpfe sind fingerfreundlich. Auf schmalen Laptops wandern Menüpunkte, die nicht passen, in „Mehr“.
 
 ## Installation
 

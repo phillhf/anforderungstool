@@ -1,5 +1,16 @@
 # Änderungen
 
+## [0.6.0] – 30.11.2026
+
+Besser bedienbar auf dem **Handy** und auf **Laptops mit geringer Auflösung**.
+
+- **Handy:** Tabellen werden zu Karten. Jede Zeile ist ein Block, jeder Wert steht mit seiner Überschrift davor, nichts muss mehr seitlich gewischt werden. Die Produktauswahl ist kompakt: links Name und Preis, rechts das Mengenfeld.
+- **Touch:** Größere Knöpfe und Felder. Eingabefelder haben 16 px Schrift, damit das iPhone beim Antippen nicht hineinzoomt.
+- Am Menüknopf ☰ steht die Zahl der offenen Aufgaben. Das Menü lässt sich auf niedrigen Bildschirmen scrollen.
+- **Kleine Laptops** (z. B. 1366 × 768 mit 125 % Skalierung): Menüpunkte, die nicht mehr in die Leiste passen, wandern in **„Mehr ▾“**. Die Zähler der versteckten Punkte stehen am Knopf, damit keine Aufgabe übersehen wird. Bisher wurden sie einfach abgeschnitten.
+- **Dialoge:** „Speichern“ und „Abbrechen“ bleiben unten sichtbar, auch wenn der Dialog höher ist als der Bildschirm.
+- Meldungen unten auf dem Handy über die ganze Breite; Kacheln der Übersicht passen auch auf sehr schmale Handys.
+
 ## [0.5.0] – 29.11.2026
 
 Neu: **Punchout-Kataloge** – einkaufen direkt im Shop eines Lieferanten.
