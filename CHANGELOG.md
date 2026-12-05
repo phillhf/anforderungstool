@@ -1,5 +1,9 @@
 # Änderungen
 
+## [0.7.1] – 05.12.2026
+
+Wartung: aktuelle Versionen der mitgelieferten Bibliotheken (u. a. FastAPI 0.165, Uvicorn 0.55). An der Bedienung ändert sich nichts.
+
 ## [0.7.0] – 30.11.2026
 
 Klarer, wer wo was einträgt – nach einer genauen Durchsicht der Bedienung aus Sicht jeder Rolle.
